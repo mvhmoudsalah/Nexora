@@ -10,7 +10,6 @@ import java.util.regex.Pattern;
 import social_network.database.ConnectDB;
 import social_network.database.Sql;
 import social_network.model.enums.PostVisibility;
-import social_network.model.enums.Theme;
 import social_network.model.enums.WhoCanMessage;
 
 /** OOP + DB in one class. Table: USER_SETTINGS (one row per user, PK = user_id). */
@@ -25,7 +24,6 @@ public class UserSettings {
     private WhoCanMessage whoCanMessage = WhoCanMessage.EVERYONE;
     private boolean notifyEnabled = true;
     private String language = "en";
-    private Theme theme = Theme.SYSTEM;
     private Date updatedAt;
 
     public UserSettings(int userId) { this.userId = userId; }
@@ -37,7 +35,6 @@ public class UserSettings {
         this.whoCanMessage = s.whoCanMessage;
         this.notifyEnabled = s.notifyEnabled;
         this.language = s.language;
-        this.theme = s.theme;
     }
 
     // ---------- DB ----------
@@ -66,7 +63,6 @@ public class UserSettings {
             ps.setString(4, whoCanMessage.toDb());
             ps.setBoolean(5, notifyEnabled);
             ps.setString(6, language);
-            ps.setString(7, theme.toDb());
             ps.executeUpdate();
         }
         updatedAt = Sql.readDate(con, "SELECT updated_at FROM user_settings WHERE user_id = ?", userId);
@@ -109,7 +105,6 @@ public class UserSettings {
                 s.whoCanMessage = WhoCanMessage.fromDb(rs.getString("who_can_message"));
                 s.notifyEnabled = rs.getBoolean("notify_enabled");
                 s.language = rs.getString("language");
-                s.theme = Theme.fromDb(rs.getString("theme"));
                 s.updatedAt = Sql.toDate(rs.getTimestamp("updated_at"));
                 return s;
             }
@@ -138,10 +133,6 @@ public class UserSettings {
             throw new IllegalArgumentException("Language must look like 'en' or 'en-US'.");
         this.language = l;
     }
-    public Theme getTheme() { return theme; }
-    public void setTheme(Theme t) {
-        if (t == null) throw new IllegalArgumentException("Theme is required.");
-        this.theme = t;
-    }
+   
     public Date getUpdatedAt() { return updatedAt; }
 }
