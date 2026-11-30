@@ -32,4 +32,5 @@ public final class ConnectDB {
                 + "?sslMode=REQUIRED&serverTimezone=UTC";
         return DriverManager.getConnection(url, user, password);
     }
-}
+
+   }
