@@ -11,15 +11,6 @@
         </file>
     </editor-bookmarks>
     <open-files xmlns="http://www.netbeans.org/ns/projectui-open-files/2">
-        <group>
-            <file>file:/F:/Social_network/Social_Network/src/social_network/service/GroupService.java</file>
-            <file>file:/F:/Social_network/Social_Network/src/social_network/service/MessagingService.java</file>
-            <file>file:/F:/Social_network/Social_Network/src/social_network/service/ModerationService.java</file>
-            <file>file:/F:/Social_network/Social_Network/src/social_network/service/SocialNetworkService.java</file>
-            <file>file:/F:/Social_network/Social_Network/src/social_network/model/user/UserSettings.java</file>
-            <file>file:/F:/Social_network/Social_Network/src/social_network/model/user/User.java</file>
-            <file>file:/F:/Social_network/Social_Network/src/social_network/model/system/Notification.java</file>
-            <file>file:/F:/Social_network/Social_Network/src/social_network/model/system/Report.java</file>
-        </group>
+        <group/>
     </open-files>
 </project-private>

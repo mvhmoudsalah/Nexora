@@ -1,18 +1,21 @@
 package social_network.model.enums;
 
-/** Matches the MySQL ENUM used by group_members.role. */
-public enum GroupRole {
-    OWNER,
-    ADMIN,
-    MEMBER;
+import java.util.Locale;
 
-    /** Value stored in the database (lowercase). */
+/** Matches the MySQL ENUM group_members.role. */
+public enum GroupRole {
+    OWNER, ADMIN, MEMBER;
+
+    /** Value stored in the database (lowercase, independent of the computer language). */
     public String toDb() {
-        return name().toLowerCase();
+        return name().toLowerCase(Locale.ROOT);
     }
 
-    /** Reads the database value (case-insensitive). */
+    /** Reads the database value (case-insensitive, independent of the computer language). */
     public static GroupRole fromDb(String value) {
-        return valueOf(value.trim().toUpperCase());
+        if (value == null) {
+            throw new IllegalArgumentException("GroupRole value is null");
+        }
+        return valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 }

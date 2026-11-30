@@ -5,30 +5,37 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Map;
+
 import social_network.database.ConnectDB;
+import social_network.database.Sql;
 import social_network.model.enums.PostVisibility;
+import social_network.model.user.UserChecks;
+import social_network.model.user.UserSettings;
 
 public class Post {
 
-    
-    private int id;
+    public static final int MAX_LENGTH = 10_000;
+    private static final int DEFAULT_PAGE = 50;
+    private static final int VIEWER_PARAMS = 5;
+
+    private final int id;
     private final int authorId;
     private String content;
     private PostVisibility visibility;
     private final Date createdAt;
     private Date updatedAt;
-    private List<String> hashtags = new ArrayList<>();
+    private final List<String> hashtags = new ArrayList<>();
 
     public Post(int id, int authorId, String content, PostVisibility visibility,
                 Date createdAt, Date updatedAt) {
+        if (visibility == null) {
+            throw new IllegalArgumentException("Visibility is required.");
+        }
         this.id = id;
         this.authorId = authorId;
         this.content = content;
@@ -37,59 +44,91 @@ public class Post {
         this.updatedAt = updatedAt;
     }
 
-    // ================= Behaviour from the UML =================
+    // ================= Behaviour =================
 
-    /** Changes the content, refreshes updatedAt, rebuilds hashtags and saves. */
-    public void edit(String newContent) throws SQLException {
-        if (newContent == null || newContent.isBlank()) {
-            throw new IllegalArgumentException("Post content cannot be empty.");
-        }
-        this.content = newContent;
-        this.updatedAt = new Date();
-        save();
+    /** Only the author may edit. Saves content and rebuilds hashtags in one transaction. */
+    public void edit(int editorId, String newContent) throws SQLException {
+        requireAuthor(editorId);
+        checkContent(newContent);
+        save(newContent, visibility);
     }
 
-    /** PUBLIC = everyone, FRIENDS = author and friends, PRIVATE = author only. */
+    public void changeVisibility(int editorId, PostVisibility newVisibility) throws SQLException {
+        requireAuthor(editorId);
+        if (newVisibility == null) {
+            throw new IllegalArgumentException("Visibility is required.");
+        }
+        save(content, newVisibility);
+    }
+
+    /** Uses the SAME rule as the list queries (one query, one connection). */
     public boolean canView(int viewerId) throws SQLException {
         if (viewerId == authorId) {
             return true;
         }
-        boolean friends = visibility == PostVisibility.FRIENDS
-                && areFriends(authorId, viewerId);
-        return canView(viewerId, friends);
-    }
-
-    /** Same rule without the database (easy to test, can use SocialGraph later). */
-    public boolean canView(int viewerId, boolean viewerIsFriend) {
-        if (viewerId == authorId) {
-            return true;
-        }
-        switch (visibility) {
-            case PUBLIC:  return true;
-            case FRIENDS: return viewerIsFriend;
-            default:      return false;
+        try (Connection c = ConnectDB.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT 1 FROM posts p WHERE p.id = ? AND " + VISIBLE_TO_VIEWER)) {
+            ps.setInt(1, id);
+            bindViewer(ps, 2, viewerId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 
-    public int getLikeCount() throws SQLException {
-        return count("SELECT COUNT(*) FROM likes WHERE post_id = ?", id);
+
+    /** The post if the viewer may see it, otherwise null (missing and hidden look the same). */
+    public static Post findViewable(int postId, int viewerId) throws SQLException {
+        try (Connection c = ConnectDB.getConnection();
+             PreparedStatement ps = c.prepareStatement(SELECT_POST + "WHERE p.id = ? AND " + VISIBLE_TO_VIEWER)) {
+            ps.setInt(1, postId);
+            bindViewer(ps, 2, viewerId);
+            List<Post> list = readPosts(c, ps);
+            return list.isEmpty() ? null : list.get(0);
+        }
     }
 
-    public int getCommentCount() throws SQLException {
-        return count("SELECT COUNT(*) FROM comments WHERE post_id = ?", id);
+    /** Same error for "does not exist" and "not allowed", so private ids cannot be probed. */
+    public static Post requireViewable(int postId, int viewerId) throws SQLException {
+        Post p = findViewable(postId, viewerId);
+        if (p == null) {
+            throw new IllegalArgumentException("Post not found.");
+        }
+        return p;
+    }
+
+    public int getLikeCount() throws SQLException { return Like.countByPost(id); }
+
+    public int getCommentCount() throws SQLException { return Comment.countByPost(id); }
+
+    /** Only the author can delete. Comments, likes, etc. go with it (ON DELETE CASCADE). */
+    public boolean delete(int requesterId) throws SQLException {
+        requireAuthor(requesterId);
+        try (Connection c = ConnectDB.getConnection();
+             PreparedStatement ps = c.prepareStatement("DELETE FROM posts WHERE id = ? AND user_id = ?")) {
+            ps.setInt(1, id);
+            ps.setInt(2, requesterId);
+            return ps.executeUpdate() > 0;
+        }
     }
 
     // ================= Database: static operations =================
-
-    /** Creates a post (and its hashtags) and returns it. */
-    public static Post create(int authorId, String content, PostVisibility visibility)
-            throws SQLException {
-        if (content == null || content.isBlank()) {
-            throw new IllegalArgumentException("Post content cannot be empty.");
+    /** Uses the author's default visibility from user_settings. */
+    public static Post create(int authorId, String content) throws SQLException {
+        UserSettings s = UserSettings.findByUserId(authorId);
+            return create(authorId, content, s == null ? PostVisibility.PUBLIC : s.getPostVisibility());
+    }
+    
+    public static Post create(int authorId, String content, PostVisibility visibility) throws SQLException {
+        checkContent(content);
+        if (visibility == null) {
+            throw new IllegalArgumentException("Visibility is required.");
         }
-        try (Connection c = ConnectDB.getConnection()) {
-            c.setAutoCommit(false);
-            try {
+        
+        try {
+            return Sql.inTransaction(c -> {
+                UserChecks.requireActive(c, authorId);
                 int newId;
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO posts (user_id, content, visibility) VALUES (?, ?, ?)",
@@ -98,170 +137,144 @@ public class Post {
                     ps.setString(2, content);
                     ps.setString(3, visibility.toDb());
                     ps.executeUpdate();
-                    try (ResultSet keys = ps.getGeneratedKeys()) {
-                        if (!keys.next()) {
-                            throw new SQLException("Insert did not return an id.");
-                        }
-                        newId = keys.getInt(1);
-                    }
+                    newId = Sql.generatedId(ps);
                 }
-                saveHashtags(c, newId, content);
-                c.commit();
+                Hashtag.attach(c, newId, Hashtag.extract(content));
                 return findById(c, newId);
-            } catch (SQLException | RuntimeException e) {
-                c.rollback();
-                throw e;
-            }
+            });
+        } catch (SQLException e) {
+            throw Sql.translate(e);
         }
     }
 
-    /** Returns the post, or null if it does not exist. No visibility check. */
+    /** Returns the post, or null. No visibility check (use findViewable / requireViewable for that). */
     public static Post findById(int id) throws SQLException {
         try (Connection c = ConnectDB.getConnection()) {
             return findById(c, id);
         }
     }
 
-    /** A user's posts, newest first, only those the viewer may see. */
     public static List<Post> findByUser(int authorId, int viewerId) throws SQLException {
+        return findByUser(authorId, viewerId, DEFAULT_PAGE, 0);
+    }
+
+    /** A user's posts, newest first, only those the viewer may see. */
+    public static List<Post> findByUser(int authorId, int viewerId, int limit, int offset) throws SQLException {
         String sql = SELECT_POST + "WHERE p.user_id = ? AND " + VISIBLE_TO_VIEWER
-                + " ORDER BY p.created_at DESC";
-        try (Connection c = ConnectDB.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+                + " ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?";
+        try (Connection c = ConnectDB.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, authorId);
-            ps.setInt(2, viewerId);
-            ps.setInt(3, viewerId);
-            ps.setInt(4, viewerId);
+            int i = bindViewer(ps, 2, viewerId);
+            ps.setInt(i++, Sql.limit(limit));
+            ps.setInt(i, Math.max(0, offset));
             return readPosts(c, ps);
         }
     }
 
-    /** Posts with a hashtag (with or without #), newest first, visible to the viewer. */
     public static List<Post> searchByHashtag(String tag, int viewerId) throws SQLException {
-        String clean = tag.startsWith("#") ? tag.substring(1) : tag;
+        return searchByHashtag(tag, viewerId, DEFAULT_PAGE, 0);
+    }
+
+    public static List<Post> searchByHashtag(String tag, int viewerId, int limit, int offset) throws SQLException {
+        String clean = Hashtag.normalize(tag);
         String sql = SELECT_POST
                 + "JOIN post_hashtags ph ON ph.post_id = p.id "
                 + "JOIN hashtags h ON h.id = ph.hashtag_id "
                 + "WHERE h.tag = ? AND " + VISIBLE_TO_VIEWER
-                + " ORDER BY p.created_at DESC";
-        try (Connection c = ConnectDB.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, clean.toLowerCase());
-            ps.setInt(2, viewerId);
-            ps.setInt(3, viewerId);
-            ps.setInt(4, viewerId);
+                + " ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?";
+        try (Connection c = ConnectDB.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, clean);
+            int i = bindViewer(ps, 2, viewerId);
+            ps.setInt(i++, Sql.limit(limit));
+            ps.setInt(i, Math.max(0, offset));
             return readPosts(c, ps);
         }
     }
 
-    /** Deletes the post. Comments, likes, etc. go with it (ON DELETE CASCADE). */
-    public static boolean delete(int postId) throws SQLException {
-        try (Connection c = ConnectDB.getConnection();
-             PreparedStatement ps = c.prepareStatement("DELETE FROM posts WHERE id = ?")) {
-            ps.setInt(1, postId);
-            return ps.executeUpdate() > 0;
+    /** The user's bookmarks (newest saved first), already filtered by what they may still see. */
+    public static List<Post> findSavedBy(int userId, int limit, int offset) throws SQLException {
+        String sql = SELECT_POST
+                + "JOIN saved_posts sp ON sp.post_id = p.id "
+                + "WHERE sp.user_id = ? AND " + VISIBLE_TO_VIEWER
+                + " ORDER BY sp.saved_at DESC, p.id DESC LIMIT ? OFFSET ?";
+        try (Connection c = ConnectDB.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            int i = bindViewer(ps, 2, userId);
+            ps.setInt(i++, Sql.limit(limit));
+            ps.setInt(i, Math.max(0, offset));
+            return readPosts(c, ps);
         }
     }
 
-    /** friendships stores each edge once with user_a < user_b. */
-    public static boolean areFriends(int a, int b) throws SQLException {
-        if (a == b) {
-            return false;
-        }
-        try (Connection c = ConnectDB.getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "SELECT 1 FROM friendships WHERE user_a = ? AND user_b = ?")) {
-            ps.setInt(1, Math.min(a, b));
-            ps.setInt(2, Math.max(a, b));
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        }
-    }
-
-    // ================= Database: private helpers =================
-
-    private static final Pattern HASHTAG = Pattern.compile("#([\\p{L}\\p{N}_]{1,100})");
-
-    // Params for this filter: viewer, viewer, viewer.
-    private static final String VISIBLE_TO_VIEWER =
-            "(p.visibility = 'public' OR p.user_id = ? OR "
-            + "(p.visibility = 'friends' AND EXISTS (SELECT 1 FROM friendships f "
-            + "WHERE f.user_a = LEAST(p.user_id, ?) AND f.user_b = GREATEST(p.user_id, ?))))";
+    // ================= private helpers =================
 
     private static final String SELECT_POST =
-            "SELECT p.id, p.user_id, p.content, p.visibility, p.created_at, p.updated_at "
-            + "FROM posts p ";
+            "SELECT p.id, p.user_id, p.content, p.visibility, p.created_at, p.updated_at FROM posts p ";
 
-    
+    /**
+     * Visible = own post, OR (author active AND no block either way AND
+     * (public OR friends-only with a friendship)). Needs the viewer id 5 times (see bindViewer).
+     */
+    private static final String VISIBLE_TO_VIEWER =
+            "(p.user_id = ? OR (EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id AND u.is_active = TRUE) "
+            + "AND NOT EXISTS (SELECT 1 FROM blocked_users b WHERE (b.blocker_id = p.user_id AND b.blocked_id = ?) "
+            + "OR (b.blocker_id = ? AND b.blocked_id = p.user_id)) "
+            + "AND (p.visibility = 'public' OR (p.visibility = 'friends' AND EXISTS (SELECT 1 FROM friendships f "
+            + "WHERE f.user_a = LEAST(p.user_id, ?) AND f.user_b = GREATEST(p.user_id, ?))))))";
 
-    /** Saves content, visibility and updated_at, and rebuilds the hashtag links. */
-    private void save() throws SQLException {
-        try (Connection c = ConnectDB.getConnection()) {
-            c.setAutoCommit(false);
-            try {
+    private static int bindViewer(PreparedStatement ps, int index, int viewerId) throws SQLException {
+        for (int k = 0; k < VIEWER_PARAMS; k++) {
+            ps.setInt(index++, viewerId);
+        }
+        return index;
+    }
+
+    /** Saves first, then updates the object, so a failed save leaves the object unchanged. */
+    private void save(String newContent, PostVisibility newVisibility) throws SQLException {
+        final List<String> tags = Hashtag.extract(newContent);
+        try {
+            Date updated = Sql.inTransaction(c -> {
                 int rows;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE posts SET content = ?, visibility = ?, updated_at = ? WHERE id = ?")) {
-                    ps.setString(1, content);
-                    ps.setString(2, visibility.toDb());
-                    ps.setTimestamp(3, new Timestamp(updatedAt.getTime()));
-                    ps.setInt(4, id);
-                    rows = ps.executeUpdate();
-                }
+                    "UPDATE posts SET content = ?, visibility = ?, "
+                    + "updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?")) {
+
+                ps.setString(1, newContent);
+                ps.setString(2, newVisibility.toDb());
+                ps.setInt(3, id);
+                ps.setInt(4, authorId);
+
+                rows = ps.executeUpdate();
+}
                 if (rows == 0) {
                     throw new SQLException("Post " + id + " does not exist.");
                 }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "DELETE FROM post_hashtags WHERE post_id = ?")) {
-                    ps.setInt(1, id);
-                    ps.executeUpdate();
-                }
-                saveHashtags(c, id, content);
-                c.commit();
-                this.hashtags = extractHashtags(content);
-            } catch (SQLException | RuntimeException e) {
-                c.rollback();
-                throw e;
-            }
+                Hashtag.detachAll(c, id);
+                Hashtag.attach(c, id, tags);
+                return Sql.readDate(c, "SELECT updated_at FROM posts WHERE id = ?", id);   // DB clock
+            });
+            this.content = newContent;
+            this.visibility = newVisibility;
+            this.updatedAt = updated;
+            this.hashtags.clear();
+            this.hashtags.addAll(tags);
+        } catch (SQLException e) {
+            throw Sql.translate(e);
         }
     }
 
-    /** Lowercase hashtags without '#', in order of first appearance, no duplicates. */
-    private static List<String> extractHashtags(String content) {
-        Set<String> tags = new LinkedHashSet<>();
-        Matcher m = HASHTAG.matcher(content);
-        while (m.find()) {
-            tags.add(m.group(1).toLowerCase());
-        }
-        return new ArrayList<>(tags);
-    }
-
-    private static void saveHashtags(Connection c, int postId, String content)
-            throws SQLException {
-        for (String tag : extractHashtags(content)) {
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT IGNORE INTO hashtags (tag) VALUES (?)")) {
-                ps.setString(1, tag);
-                ps.executeUpdate();
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT IGNORE INTO post_hashtags (post_id, hashtag_id) "
-                    + "SELECT ?, id FROM hashtags WHERE tag = ?")) {
-                ps.setInt(1, postId);
-                ps.setString(2, tag);
-                ps.executeUpdate();
-            }
+    private void requireAuthor(int userId) {
+        if (userId != authorId) {
+            throw new SecurityException("Only the author can do this.");
         }
     }
 
-    private static int count(String sql, int id) throws SQLException {
-        try (Connection c = ConnectDB.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setInt(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getInt(1) : 0;
-            }
+    private static void checkContent(String content) {
+        if (content == null || content.isBlank()) {
+            throw new IllegalArgumentException("Post content cannot be empty.");
+        }
+        if (content.length() > MAX_LENGTH) {
+            throw new IllegalArgumentException("Post is too long (" + MAX_LENGTH + " characters maximum).");
         }
     }
 
@@ -273,55 +286,48 @@ public class Post {
         }
     }
 
+    /** Reads posts, then loads ALL their hashtags with one extra query (no N+1). */
     private static List<Post> readPosts(Connection c, PreparedStatement ps) throws SQLException {
         List<Post> posts = new ArrayList<>();
         try (ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
-                posts.add(new Post(
-                        rs.getInt("id"),
-                        rs.getInt("user_id"),
-                        rs.getString("content"),
+                posts.add(new Post(rs.getInt("id"), rs.getInt("user_id"), rs.getString("content"),
                         PostVisibility.fromDb(rs.getString("visibility")),
-                        new Date(rs.getTimestamp("created_at").getTime()),
-                        new Date(rs.getTimestamp("updated_at").getTime())));
+                        Sql.toDate(rs.getTimestamp("created_at")),
+                        Sql.toDate(rs.getTimestamp("updated_at"))));
             }
         }
+        if (posts.isEmpty()) {
+            return posts;
+        }
+        Map<Integer, Post> byId = new HashMap<>();
+        StringBuilder in = new StringBuilder();
         for (Post p : posts) {
-            p.hashtags = loadHashtags(c, p.id);
+            byId.put(p.id, p);
+            in.append(in.length() == 0 ? "?" : ",?");
+        }
+        String sql = "SELECT ph.post_id, h.tag FROM post_hashtags ph JOIN hashtags h ON h.id = ph.hashtag_id "
+                + "WHERE ph.post_id IN (" + in + ") ORDER BY h.tag";
+        try (PreparedStatement tp = c.prepareStatement(sql)) {
+            int i = 1;
+            for (Post p : posts) {
+                tp.setInt(i++, p.id);
+            }
+            try (ResultSet rs = tp.executeQuery()) {
+                while (rs.next()) {
+                    byId.get(rs.getInt(1)).hashtags.add(rs.getString(2));
+                }
+            }
         }
         return posts;
     }
 
-    private static List<String> loadHashtags(Connection c, int postId) throws SQLException {
-        List<String> tags = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT h.tag FROM post_hashtags ph JOIN hashtags h ON h.id = ph.hashtag_id "
-                + "WHERE ph.post_id = ? ORDER BY h.tag")) {
-            ps.setInt(1, postId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    tags.add(rs.getString(1));
-                }
-            }
-        }
-        return tags;
-    }
-
-    // ================= Getters / setters =================
-
+    // ================= Getters =================
     public int getId() { return id; }
-
     public int getAuthorId() { return authorId; }
-
     public String getContent() { return content; }
-
     public PostVisibility getVisibility() { return visibility; }
-
-    public void setVisibility(PostVisibility visibility) { this.visibility = visibility; }
-
     public Date getCreatedAt() { return createdAt; }
-
     public Date getUpdatedAt() { return updatedAt; }
-
     public List<String> getHashtags() { return new ArrayList<>(hashtags); }
 }

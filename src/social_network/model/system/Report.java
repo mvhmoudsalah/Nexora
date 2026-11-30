@@ -1,53 +1,69 @@
 package social_network.model.system;
 
-
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+
 import social_network.database.ConnectDB;
+import social_network.database.Sql;
+import social_network.model.content.Post;
 import social_network.model.enums.ReportReason;
 import social_network.model.enums.ReportStatus;
+import social_network.model.user.User;
+import social_network.model.user.UserChecks;
 
 /**
- * OOP + DB in one class. Table: REPORTS
- * A report targets exactly ONE thing: a post OR a user (CHECK constraint in the DB).
+ * OOP + DB in one class. Table: REPORTS. A report targets exactly ONE thing: a post OR a user
+ * (enforced by trigger trg_reports_*). Anyone can file a report; only moderators can read the
+ * queue and change a status.
  */
 public class Report {
 
-    // ---------- fields ----------
+    public static final int MAX_DETAILS = 2_000;
+
     private int id;                       // 0 = not saved yet
-    private int reporterId;
-    private Integer postId;               // nullable
-    private Integer reportedUserId;       // nullable
-    private ReportReason reason;
-    private String details;               // nullable
+    private final int reporterId;
+    private final Integer postId;
+    private final Integer reportedUserId;
+    private final ReportReason reason;
+    private final String details;
     private ReportStatus status = ReportStatus.OPEN;
     private Date createdAt;
-    private Date resolvedAt;              // nullable
+    private Date resolvedAt;
+    private Integer reviewedBy;           // moderator who last changed the status
 
     // ---------- constructors (use the factories below) ----------
     private Report(int reporterId, Integer postId, Integer reportedUserId, ReportReason reason, String details) {
-        if ((postId == null) == (reportedUserId == null))
+        if ((postId == null) == (reportedUserId == null)) {
             throw new IllegalArgumentException("A report must target exactly one post or one user");
+        }
         if (reason == null) throw new IllegalArgumentException("Reason is required");
+        if (details != null && details.length() > MAX_DETAILS) {
+            throw new IllegalArgumentException("Details can have " + MAX_DETAILS + " characters at most.");
+        }
         this.reporterId = reporterId;
         this.postId = postId;
         this.reportedUserId = reportedUserId;
         this.reason = reason;
-        this.details = details;
+        this.details = details == null || details.isBlank() ? null : details.trim();
     }
 
     private Report(ResultSet rs) throws SQLException {
         this.id = rs.getInt("id");
         this.reporterId = rs.getInt("reporter_id");
-        this.postId = rs.getObject("post_id", Integer.class);
-        this.reportedUserId = rs.getObject("reported_user_id", Integer.class);
+        this.postId = Sql.getNullableInt(rs, "post_id");
+        this.reportedUserId = Sql.getNullableInt(rs, "reported_user_id");
         this.reason = ReportReason.fromDb(rs.getString("reason"));
         this.details = rs.getString("details");
         this.status = ReportStatus.fromDb(rs.getString("status"));
-        this.createdAt = rs.getTimestamp("created_at");
-        this.resolvedAt = rs.getTimestamp("resolved_at");
+        this.createdAt = Sql.toDate(rs.getTimestamp("created_at"));
+        this.resolvedAt = Sql.toDate(rs.getTimestamp("resolved_at"));
+        this.reviewedBy = Sql.getNullableInt(rs, "reviewed_by");
     }
 
     // ---------- factories ----------
@@ -56,55 +72,79 @@ public class Report {
     }
 
     public static Report forUser(int reporterId, int reportedUserId, ReportReason reason, String details) {
-        if (reporterId == reportedUserId)
-            throw new IllegalArgumentException("You cannot report yourself");
+        if (reporterId == reportedUserId) throw new IllegalArgumentException("You cannot report yourself");
         return new Report(reporterId, null, reportedUserId, reason, details);
-    }
-
-    // ---------- OOP methods ----------
-    /** Sets the new status. RESOLVED and DISMISSED also stamp resolvedAt. Call save() afterwards. */
-    public void resolve(ReportStatus newStatus) {
-        this.status = newStatus;
-        this.resolvedAt = (newStatus == ReportStatus.RESOLVED || newStatus == ReportStatus.DISMISSED)
-                ? new Date() : null;
     }
 
     public boolean isPostReport() { return postId != null; }
 
-    // ---------- DB: instance methods ----------
+    // ---------- filing ----------
+
     /**
-     * INSERT if new, otherwise UPDATE status and resolved_at.
-     * Throws SQLIntegrityConstraintViolationException if the same reporter already
-     * reported the same post or user (UNIQUE constraints).
+     * Files a NEW report. A post report needs a post the reporter can see (and not their own);
+     * a user report needs an active user. A duplicate report throws DuplicateEntryException.
      */
     public void save() throws SQLException {
-        try (Connection con = ConnectDB.getConnection()) {
-            if (id == 0) {
-                String sql = "INSERT INTO reports (reporter_id, post_id, reported_user_id, reason, details) "
-                           + "VALUES (?, ?, ?, ?, ?)";
-                try (PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-                    ps.setInt(1, reporterId);
-                    if (postId == null) ps.setNull(2, Types.INTEGER); else ps.setInt(2, postId);
-                    if (reportedUserId == null) ps.setNull(3, Types.INTEGER); else ps.setInt(3, reportedUserId);
-                    ps.setString(4, reason.toDb());
-                    if (details == null) ps.setNull(5, Types.VARCHAR); else ps.setString(5, details);
-                    ps.executeUpdate();
-                    try (ResultSet k = ps.getGeneratedKeys()) { if (k.next()) id = k.getInt(1); }
+        if (id != 0) {
+            throw new IllegalStateException("Use resolve(moderatorId, status) to change a saved report.");
+        }
+        try {
+            if (postId != null) {
+                Post p = Post.requireViewable(postId, reporterId);
+                if (p.getAuthorId() == reporterId) {
+                    throw new IllegalArgumentException("You cannot report your own post.");
                 }
-            } else {
-                String sql = "UPDATE reports SET status = ?, resolved_at = ? WHERE id = ?";
-                try (PreparedStatement ps = con.prepareStatement(sql)) {
-                    ps.setString(1, status.toDb());
-                    if (resolvedAt == null) ps.setNull(2, Types.TIMESTAMP);
-                    else ps.setTimestamp(2, new Timestamp(resolvedAt.getTime()));
-                    ps.setInt(3, id);
-                    ps.executeUpdate();
-                }
+            } else if (!User.isActive(reportedUserId)) {
+                throw new IllegalArgumentException("User not found.");
             }
+            String sql = "INSERT INTO reports (reporter_id, post_id, reported_user_id, reason, details) "
+                    + "VALUES (?, ?, ?, ?, ?)";
+            try (Connection con = ConnectDB.getConnection();
+                 PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                ps.setInt(1, reporterId);
+                Sql.setNullableInt(ps, 2, postId);
+                Sql.setNullableInt(ps, 3, reportedUserId);
+                ps.setString(4, reason.toDb());
+                Sql.setNullableString(ps, 5, details);
+                ps.executeUpdate();
+                int newId = Sql.generatedId(ps);
+                this.createdAt = Sql.readDate(con, "SELECT created_at FROM reports WHERE id = ?", newId);
+                this.id = newId;
+            }
+        } catch (SQLException e) {
+            throw Sql.translate(e);
         }
     }
 
-    public boolean delete() throws SQLException {
+    // ---------- moderation (moderators only) ----------
+
+    /** REVIEWING, RESOLVED or DISMISSED. The last two stamp resolved_at. Saves first, then changes the object. */
+    public void resolve(int moderatorId, ReportStatus newStatus) throws SQLException {
+        UserChecks.requireModerator(moderatorId);
+        if (id == 0) {
+            throw new IllegalStateException("Save the report first.");
+        }
+        if (newStatus == null || newStatus == ReportStatus.OPEN) {
+            throw new IllegalArgumentException("Choose reviewing, resolved or dismissed.");
+        }
+        boolean closing = newStatus == ReportStatus.RESOLVED || newStatus == ReportStatus.DISMISSED;
+        String sql = "UPDATE reports SET status = ?, reviewed_by = ?, resolved_at = "
+                + (closing ? "CURRENT_TIMESTAMP" : "NULL") + " WHERE id = ?";
+        try (Connection con = ConnectDB.getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, newStatus.toDb());
+            ps.setInt(2, moderatorId);
+            ps.setInt(3, id);
+            if (ps.executeUpdate() == 0) {
+                throw new IllegalStateException("Report no longer exists.");
+            }
+            this.status = newStatus;
+            this.reviewedBy = moderatorId;
+            this.resolvedAt = closing ? Sql.readDate(con, "SELECT resolved_at FROM reports WHERE id = ?", id) : null;
+        }
+    }
+
+    public boolean delete(int moderatorId) throws SQLException {
+        UserChecks.requireModerator(moderatorId);
         if (id == 0) return false;
         try (Connection con = ConnectDB.getConnection();
              PreparedStatement ps = con.prepareStatement("DELETE FROM reports WHERE id = ?")) {
@@ -115,8 +155,11 @@ public class Report {
         }
     }
 
-    // ---------- DB: static finders ----------
-    public static Report findById(int id) throws SQLException {
+    // ---------- finders ----------
+
+    /** Moderators only. */
+    public static Report findById(int moderatorId, int id) throws SQLException {
+        UserChecks.requireModerator(moderatorId);
         try (Connection con = ConnectDB.getConnection();
              PreparedStatement ps = con.prepareStatement("SELECT * FROM reports WHERE id = ?")) {
             ps.setInt(1, id);
@@ -124,22 +167,36 @@ public class Report {
         }
     }
 
-    /** The moderation queue, oldest first (uses idx_reports_status). */
-    public static List<Report> findByStatus(ReportStatus status) throws SQLException {
-        return query("SELECT * FROM reports WHERE status = ? ORDER BY created_at ASC", status.toDb());
+    /** The moderation queue, oldest first (uses idx_reports_status). Moderators only. */
+    public static List<Report> findByStatus(int moderatorId, ReportStatus status, int limit, int offset)
+            throws SQLException {
+        UserChecks.requireModerator(moderatorId);
+        return query("SELECT * FROM reports WHERE status = ? ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?",
+                status.toDb(), limit, offset);
     }
 
-    /** All reports on a post (uses idx_reports_post). */
-    public static List<Report> findByPost(int postId) throws SQLException {
-        return query("SELECT * FROM reports WHERE post_id = ? ORDER BY created_at DESC", postId);
+    /** All reports on a post (uses idx_reports_post). Moderators only. */
+    public static List<Report> findByPost(int moderatorId, int postId) throws SQLException {
+        UserChecks.requireModerator(moderatorId);
+        return query("SELECT * FROM reports WHERE post_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                postId, 200, 0);
     }
 
-    /** All reports on a user (uses idx_reports_user). */
-    public static List<Report> findByReportedUser(int userId) throws SQLException {
-        return query("SELECT * FROM reports WHERE reported_user_id = ? ORDER BY created_at DESC", userId);
+    /** All reports on a user (uses idx_reports_user). Moderators only. */
+    public static List<Report> findByReportedUser(int moderatorId, int userId) throws SQLException {
+        UserChecks.requireModerator(moderatorId);
+        return query("SELECT * FROM reports WHERE reported_user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                userId, 200, 0);
     }
 
-    public static int countByStatus(ReportStatus status) throws SQLException {
+    /** The reports a user filed themselves. */
+    public static List<Report> findByReporter(int reporterId, int limit, int offset) throws SQLException {
+        return query("SELECT * FROM reports WHERE reporter_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                reporterId, limit, offset);
+    }
+
+    public static int countByStatus(int moderatorId, ReportStatus status) throws SQLException {
+        UserChecks.requireModerator(moderatorId);
         try (Connection con = ConnectDB.getConnection();
              PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM reports WHERE status = ?")) {
             ps.setString(1, status.toDb());
@@ -147,11 +204,12 @@ public class Report {
         }
     }
 
-    private static List<Report> query(String sql, Object param) throws SQLException {
+    private static List<Report> query(String sql, Object param, int limit, int offset) throws SQLException {
         List<Report> list = new ArrayList<>();
-        try (Connection con = ConnectDB.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
+        try (Connection con = ConnectDB.getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setObject(1, param);
+            ps.setInt(2, Sql.limit(limit));
+            ps.setInt(3, Math.max(0, offset));
             try (ResultSet rs = ps.executeQuery()) { while (rs.next()) list.add(new Report(rs)); }
         }
         return list;
@@ -167,4 +225,5 @@ public class Report {
     public ReportStatus getStatus() { return status; }
     public Date getCreatedAt() { return createdAt; }
     public Date getResolvedAt() { return resolvedAt; }
+    public Integer getReviewedBy() { return reviewedBy; }
 }

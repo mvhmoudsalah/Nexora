@@ -1,21 +1,21 @@
 package social_network.model.enums;
 
-/** Matches the MySQL ENUM used by reports.reason. */
-public enum ReportReason {
-    SPAM,
-    HARASSMENT,
-    HATE_SPEECH,
-    VIOLENCE,
-    NUDITY,
-    OTHER;
+import java.util.Locale;
 
-    /** Value stored in the database (lowercase). */
+/** Matches the MySQL ENUM reports.reason. */
+public enum ReportReason {
+    SPAM, HARASSMENT, HATE_SPEECH, VIOLENCE, NUDITY, OTHER;
+
+    /** Value stored in the database (lowercase, independent of the computer language). */
     public String toDb() {
-        return name().toLowerCase();
+        return name().toLowerCase(Locale.ROOT);
     }
 
-    /** Reads the database value (case-insensitive). */
+    /** Reads the database value (case-insensitive, independent of the computer language). */
     public static ReportReason fromDb(String value) {
-        return valueOf(value.trim().toUpperCase());
+        if (value == null) {
+            throw new IllegalArgumentException("ReportReason value is null");
+        }
+        return valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 }
