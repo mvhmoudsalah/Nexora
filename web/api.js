@@ -11,8 +11,9 @@
  * Demo mode  : CONFIG.USE_MOCK = true runs everything in the browser (data resets on reload).
  */
 const CONFIG = {
-  USE_MOCK: true,              // <- set to false when your Java server is running
-  BASE_URL: 'http://localhost:8080/api',
+  USE_MOCK: false,
+  BASE_URL: location.origin + '/api',
+  CLOUDINARY: { cloudName: 'vqhrbqn9', uploadPreset: 'nexora_unsigned' },
 };
 
 async function api(method, args = {}) {
@@ -61,11 +62,14 @@ async function uploadFile(file, opts = {}) {
     if (kind === 'image' && (opts.avatar || CONFIG.USE_MOCK)) body = await shrinkImage(file, opts.avatar ? 512 : 1280, !!opts.avatar);
     if (CONFIG.USE_MOCK) return { ok: true, data: { url: kind === 'image' ? await blobToDataUrl(body) : URL.createObjectURL(file), type: kind }, error: null };
     const fd = new FormData(); fd.append('file', body, kind === 'image' && body !== file ? 'photo.jpg' : file.name);
-    const res = await fetch(`${CONFIG.BASE_URL}/upload`, { method: 'POST', body: fd, credentials: 'include' });
-    return await res.json();
+    const c = CONFIG.CLOUDINARY;
+    fd.append('upload_preset', c.uploadPreset);
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${c.cloudName}/${kind}/upload`, { method: 'POST', body: fd });
+    const j = await res.json();
+    if (!res.ok || !j.secure_url) return { ok: false, data: null, error: (j.error && j.error.message) || 'Upload failed.' };
+    return { ok: true, data: { url: j.secure_url, type: kind }, error: null };
   } catch (e) { return { ok: false, data: null, error: 'Upload failed. Check your connection and try again.' }; }
 }
-
 /* ------------------------------------------------------------------ */
 /* In-browser demo backend (mirrors ApiController behaviour)           */
 /* ------------------------------------------------------------------ */

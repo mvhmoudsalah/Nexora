@@ -1,0 +1,9 @@
+.git
+.gitignore
+.vscode
+build
+dist
+target
+nbproject/private
+*.md
+*.sql

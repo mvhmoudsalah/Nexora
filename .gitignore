@@ -22,3 +22,5 @@ Thumbs.db
 # Uploads and secrets
 /uploads/
 *.env
+target/
+.env
