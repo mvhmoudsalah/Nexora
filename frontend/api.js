@@ -113,6 +113,7 @@ const mock = (() => {
     groups: [{ id: 1, createdBy: 2, name: 'Java Study Group', description: 'OOP, JavaFX and JDBC help.', createdAt: ago(3000) }],
     gmembers: [{ groupId: 1, userId: 2, role: 'owner' }, { groupId: 1, userId: 1, role: 'member' }, { groupId: 1, userId: 3, role: 'member' }],
     blocks: [], reports: [],
+    shares: [],
     settings: {},
   };
   db.users.forEach(u => (db.pw[u.id] = 'password123'));
@@ -127,7 +128,7 @@ const mock = (() => {
   const blocked = (a, b) => db.blocks.some(x => (x[0] === a && x[1] === b) || (x[0] === b && x[1] === a));
   const canSee = (p, v) => p.authorId === v || (!blocked(p.authorId, v) && (p.visibility === 'public' || (p.visibility === 'friends' && isFriend(p.authorId, v))));
   const tags = t => [...new Set([...t.matchAll(/(?<![\p{L}\p{N}_/&])#([\p{L}\p{N}_]{1,100})/gu)].map(m => m[1].toLowerCase()))];
-  const deco = p => ({ ...p, hashtags: tags(p.content), likeCount: db.likes.filter(l => l[1] === p.id).length, commentCount: db.comments.filter(c => c.postId === p.id).length, likedByMe: db.likes.some(l => l[0] === me && l[1] === p.id), savedByMe: db.saved.some(l => l[0] === me && l[1] === p.id) });
+  const deco = p => ({ ...p, hashtags: tags(p.content), likeCount: db.likes.filter(l => l[1] === p.id).length, shareCount: db.shares.filter(s => s.postId === p.id).length, sharedByMe: db.shares.some(s => s.userId === me && s.postId === p.id), commentCount: db.comments.filter(c => c.postId === p.id).length, likedByMe: db.likes.some(l => l[0] === me && l[1] === p.id), savedByMe: db.saved.some(l => l[0] === me && l[1] === p.id) });
   const viewable = id => { const p = db.posts.find(x => x.id === id); if (!p || !canSee(p, need())) fail('Post not found.'); return p; };
   const notify = (to, actor, type, postId = null) => { if (to !== actor) db.notifs.unshift({ id: nid(), userId: to, actorId: actor, type, postId, commentId: null, isRead: false, createdAt: ago(0) }); };
   const page = (a, p) => a.slice((p || 0) * 20, (p || 0) * 20 + 20);
@@ -229,7 +230,14 @@ const mock = (() => {
     editPost: a => { const p = viewable(a.postId); if (p.authorId !== me) fail('Only the author can do this.'); if (!(a.content || '').trim()) fail('Post content cannot be empty.'); p.content = a.content.trim(); p.updatedAt = ago(0); return deco(p); },
     changePostVisibility: a => { const p = viewable(a.postId); if (p.authorId !== me) fail('Only the author can do this.'); p.visibility = a.visibility; return deco(p); },
     deletePost: a => { const p = viewable(a.postId); if (p.authorId !== me) fail('Only the author can do this.'); db.posts = db.posts.filter(x => x !== p); return true; },
-    getUserPosts: a => { need(); return page(db.posts.filter(p => p.authorId === a.authorId && canSee(p, me)).sort((x, y) => new Date(y.createdAt) - new Date(x.createdAt)), a.page).map(deco); },
+    getUserPosts: a => {
+      need();
+      const own = db.posts.filter(p => p.authorId === a.authorId && canSee(p, me)).map(p => ({ ...deco(p), sortAt: p.createdAt }));
+      // posts this user shared (only public originals, visible to the viewer) show up on their profile too
+      const shared = db.shares.filter(s => s.userId === a.authorId).map(s => ({ s, p: db.posts.find(x => x.id === s.postId) }))
+        .filter(({ p }) => p && canSee(p, me)).map(({ s, p }) => ({ ...deco(p), shareId: s.id, sharedBy: s.userId, shareContent: s.content || '', sharedAt: s.createdAt, sortAt: s.createdAt }));
+      return page([...own, ...shared].sort((x, y) => new Date(y.sortAt) - new Date(x.sortAt)), a.page);
+    },
     searchByHashtag: a => { need(); const t = (a.tag || '').replace(/^#/, '').toLowerCase(); if (!/^[\p{L}\p{N}_]{1,100}$/u.test(t)) fail('Hashtag must be 1 to 100 letters, digits or underscores (no spaces or symbols).'); return page(db.posts.filter(p => canSee(p, me) && tags(p.content).includes(t)).sort((x, y) => new Date(y.createdAt) - new Date(x.createdAt)), a.page).map(deco); },
     getTrendingHashtags: () => { need(); const c = {}; db.posts.filter(p => p.visibility === 'public').forEach(p => tags(p.content).forEach(t => (c[t] = (c[t] || 0) + 1))); return Object.entries(c).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 10).map(([tag, count]) => ({ id: 0, tag, count })); },
 
@@ -243,7 +251,11 @@ const mock = (() => {
     savePost: a => { viewable(a.postId); if (db.saved.some(l => l[0] === me && l[1] === a.postId)) return false; db.saved.push([me, a.postId]); return true; },
     unsavePost: a => { need(); const n = db.saved.length; db.saved = db.saved.filter(l => !(l[0] === me && l[1] === a.postId)); return db.saved.length < n; },
     getSavedPosts: a => page(db.saved.filter(s => s[0] === need()).reverse().map(s => db.posts.find(p => p.id === s[1])).filter(p => p && canSee(p, me)), a.page).map(deco),
-    sharePost: a => { const p = viewable(a.postId); if (p.visibility !== 'public') fail('Only public posts can be shared.'); notify(p.authorId, me, 'share', p.id); return { id: nid(), userId: me, postId: p.id, createdAt: ago(0) }; },
+    sharePost: a => {
+      const p = viewable(a.postId); if (p.visibility !== 'public' && p.authorId !== me) fail('Only public posts can be shared.');
+      const s = { id: nid(), userId: me, postId: p.id, content: (a.content || '').trim().slice(0, 10000), createdAt: ago(0) }; db.shares.unshift(s); notify(p.authorId, me, 'share', p.id); return { ...s };
+    },
+    deleteShare: a => { need(); const n = db.shares.length; db.shares = db.shares.filter(s => !(s.id === a.shareId && s.userId === me)); return db.shares.length < n; },
 
     getNotifications: a => page(db.notifs.filter(n => n.userId === need() && (!a.unreadOnly || !n.isRead)), a.page),
     countUnreadNotifications: () => db.notifs.filter(n => n.userId === need() && !n.isRead).length,

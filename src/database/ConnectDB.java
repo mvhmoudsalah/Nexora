@@ -4,17 +4,15 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 
-
 public final class ConnectDB {
 
     private ConnectDB() { }
 
-
     public static final Connection getConnection() throws SQLException {
-        String host = System.getenv("DB_HOST");
-        String port = System.getenv("DB_PORT");
+        String host     = System.getenv("DB_HOST");
+        String port     = System.getenv("DB_PORT");
         String database = System.getenv("DB_NAME");
-        String user = System.getenv("DB_USER");
+        String user     = System.getenv("DB_USER");
         String password = System.getenv("DB_PASSWORD");
 
         if (host == null || port == null || database == null
@@ -28,9 +26,12 @@ public final class ConnectDB {
             throw new SQLException("MySQL Connector/J is not installed.", e);
         }
 
+        // TiDB Cloud requires an encrypted connection.
         String url = "jdbc:mysql://" + host + ":" + port + "/" + database
-                + "?sslMode=REQUIRED&serverTimezone=UTC";
+                + "?sslMode=VERIFY_IDENTITY"
+                + "&serverTimezone=UTC"
+                + "&useUnicode=true&characterEncoding=utf8"
+                + "&connectTimeout=15000";
         return DriverManager.getConnection(url, user, password);
     }
-
-   }
+}

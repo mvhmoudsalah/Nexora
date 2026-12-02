@@ -122,8 +122,13 @@ function constellation(seed, W = 600, H = 200, n = 18, animate = false) {
   }
   return h('div', { class: 'cover-art', style: 'width:100%;height:100%', html: `<svg class="constellation${animate ? ' anim' : ''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${lines.join('')}${route}${dots.join('')}</svg>` });
 }
-const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--btn-a)"/><stop offset="1" stop-color="var(--btn-b)"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/><g stroke="#fff" stroke-width="1.8" stroke-linecap="round"><path d="M10 21l6-10 7 9" fill="none"/><path d="M10 21h13" fill="none" opacity=".55"/></g><circle cx="10" cy="21" r="3" fill="#fff"/><circle cx="16" cy="11" r="3" fill="#fff"/><circle cx="23" cy="20" r="3" fill="var(--amber)"/></svg>';
-const brand = () => h('div', { class: 'brand', html: LOGO + '<span>Nexora</span>' });
+let _lg = 0;
+/* Nexora mark: the letter N built from graph edges (one continuous path) and four nodes; the amber node is the "hot" end of the path. */
+function logoSvg(anim) {
+  const id = 'lg' + (++_lg);
+  return `<svg class="logo${anim ? ' anim' : ''}" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="4" y1="4" x2="28" y2="28"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent2)"/></linearGradient></defs><path class="n-edges" pathLength="1" d="M7 26V6l18 20V6" fill="none" stroke="url(#${id})" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="url(#${id})"><circle class="nd" style="--i:0" cx="7" cy="26" r="3"/><circle class="nd" style="--i:1" cx="7" cy="6" r="3"/><circle class="nd" style="--i:2" cx="25" cy="26" r="3"/></g><circle class="nd hot" style="--i:3" cx="25" cy="6" r="3.3" fill="var(--amber)"/>${anim ? '<circle class="pulse-dot" r="1.7" fill="#fff"><animateMotion dur="3.2s" begin="2.4s" repeatCount="indefinite" path="M7 26V6L25 26V6"/></circle>' : ''}</svg>`;
+}
+const brand = () => h('div', { class: 'brand', html: logoSvg() + '<span>Nexora</span>' });
 function userName(u) { return h('a', { class: 'name', href: '#/profile/' + u.id }, nameOf(u)); }
 function userRow(u, right) {
   return h('div', { class: 'list-item' }, h('a', { href: '#/profile/' + u.id }, avatar(u, 44)),
@@ -148,34 +153,42 @@ function showAuth() {
     submit.textContent = mode === 'login' ? 'Log in' : 'Create account';
   };
   async function go() {
-    err.textContent = ''; submit.setAttribute('disabled', '');
+    err.textContent = ''; submit.setAttribute('disabled', ''); submit.classList.add('loading');
     let r;
     if (mode === 'register') {
       r = await api('register', { username: f.name.value.trim(), email: f.email.value.trim(), password: f.newPass.value });
       if (r.ok) r = await api('login', { usernameOrEmail: f.name.value.trim(), password: f.newPass.value });
     } else r = await api('login', { usernameOrEmail: f.user.value.trim(), password: f.pass.value });
-    submit.removeAttribute('disabled');
-    if (!r.ok) { err.textContent = r.error; return; }
-    await startSession(r.data); location.hash = '#/home';
+    submit.removeAttribute('disabled'); submit.classList.remove('loading');
+    if (!r.ok) { err.textContent = r.error; shake(); return; }
+    document.querySelector('.auth-split').classList.add('leaving'); await new Promise(z => setTimeout(z, 420)); await startSession(r.data); location.hash = '#/home';
   }
   [f.user, f.name, f.email, f.pass, f.newPass].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
   draw();
   const label = (t, el) => h('label', { class: 'field' }, h('span', null, t), el);
+  var tabs, body;
+  function syncAuth() { if (!tabs) return; tabs.dataset.mode = mode; tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === mode)); body.classList.remove('swap'); void body.offsetWidth; body.classList.add('swap'); }
+  function shake() { body.classList.remove('shake'); void body.offsetWidth; body.classList.add('shake'); }
   const heading = h('h2'), lead = h('p', { class: 'lead' }), switchEl = h('div', { class: 'auth-switch' });
   const baseDraw = draw;
   draw = function () {
     baseDraw();
     form.replaceChildren(...(mode === 'login' ? [label('Username or email', f.user), label('Password', f.pass)] : [label('Username', f.name), label('Email', f.email), label('Password', f.newPass)]));
     heading.textContent = mode === 'login' ? 'Welcome back' : 'Create your account';
-    lead.textContent = mode === 'login' ? 'Log in to see what your network is up to.' : 'Join to connect with friends and groups.';
+    lead.textContent = mode === 'login' ? 'Log in to see what your network is up to.' : 'Join to connect with friends and groups.'; syncAuth();
     switchEl.replaceChildren(mode === 'login' ? 'New here? ' : 'Already have an account? ', h('a', { onclick: () => { mode = mode === 'login' ? 'register' : 'login'; err.textContent = ''; Object.values(f).forEach(i => { i.value = ''; }); draw(); } }, mode === 'login' ? 'Create an account' : 'Log in'));
   };
   draw();
   const demo = CONFIG.USE_MOCK && h('div', { class: 'demo-note' }, h('div', { class: 'grow' }, 'Demo mode. Use ', h('b', null, '7ooqa'), ' / ', h('b', null, 'password123'), '. Data stays in this browser.'),
     h('button', { class: 'btn sm', onclick: () => { mode = 'login'; draw(); f.user.value = '7ooqa'; f.pass.value = 'password123'; f.pass.focus(); } }, 'Fill in'));
-  app.replaceChildren(h('div', { class: 'auth-split' },
-    h('div', { class: 'auth-art' }, constellation(7, 800, 700, 34, true), brand(), h('div', { class: 'copy' }, h('h1', null, 'See how everyone is connected.'), h('p', null, 'Friends, groups and the shortest path between any two people, all in one place.'))),
-    h('div', { class: 'auth-form' }, h('div', { class: 'auth' }, h('div', { class: 'brand brand-m', html: LOGO + '<span>Nexora</span>' }), heading, lead, form, err, h('div', { style: 'margin-top:6px' }, submit), switchEl, demo))));
+  tabs = h('div', { class: 'auth-tabs', 'data-mode': 'login' }, h('i', { class: 'ind' }), ...['login', 'register'].map(m => h('button', { 'data-m': m, onclick: () => { if (mode === m) return; mode = m; err.textContent = ''; Object.values(f).forEach(i => { i.value = ''; }); draw(); } }, m === 'login' ? 'Log in' : 'Sign up')));
+  body = h('div', { class: 'auth-body' }, heading, lead, form, err, h('div', { style: 'margin-top:6px' }, submit), switchEl);
+  const art = h('div', { class: 'auth-art' }, constellation(7, 800, 700, 34, true), h('div', { class: 'hero-logo', html: logoSvg(true) }), brand(),
+    h('div', { class: 'copy' }, h('h1', null, ...'See how everyone is connected.'.split(' ').map((w, i) => h('span', { class: 'w', style: '--i:' + i }, w + ' '))), h('p', null, 'Friends, groups and the shortest path between any two people, all in one place.')));
+  art.addEventListener('pointermove', e => { const r = art.getBoundingClientRect(); art.style.setProperty('--mx', ((e.clientX - r.left) / r.width - .5).toFixed(3)); art.style.setProperty('--my', ((e.clientY - r.top) / r.height - .5).toFixed(3)); });
+  app.replaceChildren(h('div', { class: 'auth-split' }, art,
+    h('div', { class: 'auth-form' }, h('div', { class: 'auth' }, h('div', { class: 'brand brand-m', html: logoSvg() + '<span>Nexora</span>' }), tabs, body, demo))));
+  syncAuth();
 }
 
 async function startSession(user) {
@@ -295,10 +308,37 @@ function mediaGrid(items) {
     : h('button', { class: 'tile', 'aria-label': 'View photo', onclick: () => lightbox(imgs, imgs.indexOf(m)) }, h('img', { src: mediaSrc(m.mediaUrl), alt: '', loading: 'lazy' }))));
 }
 
+/* A shared post, Facebook style: the sharer's entry (with optional caption) wrapping the original post. */
+function sharedCard(post, onRemove) {
+  const inner = postCard({ ...post, sharedBy: null });
+  inner.classList.add('embedded');
+  const mineShare = post.sharedBy === state.me.id;
+  const card = h('article', { class: 'post share-entry' });
+  const av = h('div'), head = h('div', { class: 'post-head' });
+  const main = h('div', { class: 'post-main' });
+  const wrap = h('div', { class: 'menu-wrap' });
+  if (mineShare) {
+    const menuBtn = h('button', { class: 'icon-btn' }, icon('more')); wrap.append(menuBtn);
+    menuBtn.onclick = e => {
+      e.stopPropagation(); const old = $('.menu', wrap); if (old) return old.remove();
+      const m = h('div', { class: 'menu' }, h('button', { class: 'red', onclick: async () => { m.remove(); if (await confirmDialog('Remove this shared post from your profile?', 'Delete') && await act(api('deleteShare', { shareId: post.shareId }), 'Share removed')) { card.remove(); onRemove && onRemove(); } } }, icon('trash'), 'Delete share'));
+      wrap.append(m); setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true }));
+    };
+  }
+  getUser(post.sharedBy).then(u => {
+    av.replaceWith(h('a', { href: '#/profile/' + u.id }, avatar(u, 42)));
+    head.replaceChildren(userName(u), h('span', { class: 'handle' }, 'shared a post'), h('span', { class: 'time' }, '· ' + timeAgo(post.sharedAt)), wrap);
+  });
+  main.append(head, post.shareContent && h('div', { class: 'post-body' }, linkify(post.shareContent)), inner);
+  card.append(av, main);
+  return card;
+}
+
 function postCard(post, onRemove) {
+  if (post.sharedBy) return sharedCard(post, onRemove);
   const id = post.id;
   if (post.likedByMe) state.liked.add(id); if (post.savedByMe) state.saved.add(id);
-  let likeCount = post.likeCount || 0, commentCount = post.commentCount || 0;
+  let likeCount = post.likeCount || 0, commentCount = post.commentCount || 0, shareCount = post.shareCount || 0, sharedByMe = !!post.sharedByMe;
   const mine = post.authorId === state.me.id;
   const card = h('article', { class: 'post' });
   const main = h('div', { class: 'post-main' }), head = h('div', { class: 'post-head' }), av = h('div');
@@ -306,6 +346,7 @@ function postCard(post, onRemove) {
   const likeBtn = h('button', { class: 'act', onclick: toggleLike });
   const cmtBtn = h('button', { class: 'act', onclick: toggleComments });
   const saveBtn = h('button', { class: 'act', onclick: toggleSave });
+  const shareBtn = h('button', { class: 'act', title: 'Share to your profile', onclick: share });
   let commentsBox = null;
 
   function paint() {
@@ -313,6 +354,8 @@ function postCard(post, onRemove) {
     likeBtn.className = 'act' + (liked ? ' liked' : ''); likeBtn.replaceChildren(icon('heart', liked), String(likeCount || ''));
     cmtBtn.replaceChildren(icon('chat'), String(commentCount || ''));
     saveBtn.className = 'act right' + (saved ? ' saved' : ''); saveBtn.replaceChildren(icon('bookmark', saved));
+    shareBtn.className = 'act' + (sharedByMe ? ' shared' : ''); shareBtn.title = sharedByMe ? 'Undo share' : 'Share to your profile';
+    shareBtn.replaceChildren(icon('share'), String(shareCount || ''));
   }
   async function toggleLike() {
     if (state.liked.has(id)) { const r = await act(api('unlikePost', { postId: id })); if (r !== undefined) { state.liked.delete(id); likeCount = Math.max(0, likeCount - 1); } }
@@ -344,7 +387,11 @@ function postCard(post, onRemove) {
       (c.authorId === state.me.id || mine) && h('button', { class: 'icon-btn', title: 'Delete', onclick: async () => { if (await act(api('deleteComment', { commentId: c.id }))) { row.remove(); commentCount = Math.max(0, commentCount - 1); paint(); } } }, icon('trash')));
     return row;
   }
-  async function share() { if (await act(api('sharePost', { postId: id }), 'Shared')) { } }
+  function share() {
+    const ta = h('textarea', { placeholder: 'Say something about this... (optional)', maxlength: 10000 });
+    openModal('Share to your profile', ta, close => [h('button', { class: 'btn', onclick: close }, 'Cancel'),
+      h('button', { class: 'btn primary', onclick: async () => { const s = await act(api('sharePost', { postId: id, content: ta.value }), 'Shared to your profile'); if (s) { sharedByMe = true; shareCount++; paint(); close(); } } }, 'Share now')]);
+  }
 
   const menuItems = mine ? [
     ['Edit', 'edit', editPost], ['Change visibility', 'globe', changeVis], ['Delete', 'trash', del, true]]
@@ -375,7 +422,7 @@ function postCard(post, onRemove) {
   });
   const mediaBox = h('div');
   (post.media ? Promise.resolve({ ok: true, data: post.media }) : api('getPostMedia', { postId: id })).then(r => { if (r.ok && r.data.length) mediaBox.replaceWith(mediaGrid(r.data)); });
-  main.append(head, body, mediaBox, h('div', { class: 'post-actions' }, likeBtn, cmtBtn, h('button', { class: 'act', title: 'Share', onclick: share }, icon('share')), saveBtn));
+  main.append(head, body, mediaBox, h('div', { class: 'post-actions' }, likeBtn, cmtBtn, shareBtn, saveBtn));
   card.append(av, main);
   paint();
   return card;
@@ -450,8 +497,8 @@ async function viewHome() {
   const ids = [...new Set([me, ...(fr.ok ? fr.data : []), ...(fo.ok ? fo.data : [])])].slice(0, 30);
   const batches = await Promise.all(ids.map(i => api('getUserPosts', { authorId: i, page: 0 })));
   const seen = new Set(), posts = [];
-  batches.forEach(b => (b.ok ? b.data : []).forEach(p => { if (!seen.has(p.id)) { seen.add(p.id); posts.push(p); } }));
-  posts.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  batches.forEach(b => (b.ok ? b.data : []).forEach(p => { const k = p.shareId ? 's' + p.shareId : 'p' + p.id; if (!seen.has(k)) { seen.add(k); posts.push(p); } }));
+  posts.sort((a, b) => new Date(b.sortAt || b.createdAt) - new Date(a.sortAt || a.createdAt));
   feed.replaceChildren(...(posts.length ? posts.slice(0, 50).map(p => postCard(p)) : [empty('home', 'Your feed is empty. Add friends or follow people to see their posts.')]));
   return wrap;
 }
