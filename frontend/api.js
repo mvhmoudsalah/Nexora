@@ -12,7 +12,7 @@
  */
 const CONFIG = {
   USE_MOCK: true,              // <- set to false when your Java server is running
-  BASE_URL: 'jdbc:mysql://ballast.proxy.rlwy.net:28463/railway',
+  BASE_URL: 'http://localhost:8080/api',
 };
 
 async function api(method, args = {}) {
@@ -28,6 +28,42 @@ async function api(method, args = {}) {
   } catch (e) {
     return { ok: false, data: null, error: 'Cannot reach the server.' };
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* File upload.                                                        */
+/* Real mode : POST {BASE_URL}/upload  (multipart/form-data, field "file", session cookie)       */
+/*             reply {ok, data: {url, type}, error}   url = absolute http(s) URL, type = "image"|"video"  */
+/*             then the page calls addPostMedia {postId, url, type}, or updateProfile with avatarUrl.       */
+/* Demo mode : images are resized in the browser and kept as data URLs, videos as temporary blob URLs.   */
+/* ------------------------------------------------------------------ */
+const UPLOAD_LIMITS = { image: 10 * 1024 * 1024, video: 100 * 1024 * 1024 };
+const mediaKind = f => (f.type || '').startsWith('image/') ? 'image' : (f.type || '').startsWith('video/') ? 'video' : null;
+const mediaSrc = u => (!CONFIG.USE_MOCK && u && u.startsWith('/')) ? new URL(CONFIG.BASE_URL).origin + u : u;
+
+async function shrinkImage(file, max, square) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('bad image')); i.src = URL.createObjectURL(file); });
+  let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+  if (square) { const m = Math.min(sw, sh); sx = (sw - m) / 2; sy = (sh - m) / 2; sw = sh = m; }
+  const k = Math.min(1, max / Math.max(sw, sh)), w = Math.round(sw * k), hh = Math.round(sh * k);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = hh;
+  cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, w, hh); URL.revokeObjectURL(img.src);
+  return new Promise(res => cv.toBlob(res, 'image/jpeg', .85));
+}
+const blobToDataUrl = b => new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
+
+async function uploadFile(file, opts = {}) {
+  const kind = mediaKind(file);
+  if (!kind) return { ok: false, data: null, error: 'Only images and videos can be uploaded.' };
+  if (file.size > UPLOAD_LIMITS[kind]) return { ok: false, data: null, error: `${file.name} is too large (${UPLOAD_LIMITS[kind] >> 20} MB maximum).` };
+  try {
+    let body = file;
+    if (kind === 'image' && (opts.avatar || CONFIG.USE_MOCK)) body = await shrinkImage(file, opts.avatar ? 512 : 1280, !!opts.avatar);
+    if (CONFIG.USE_MOCK) return { ok: true, data: { url: kind === 'image' ? await blobToDataUrl(body) : URL.createObjectURL(file), type: kind }, error: null };
+    const fd = new FormData(); fd.append('file', body, kind === 'image' && body !== file ? 'photo.jpg' : file.name);
+    const res = await fetch(`${CONFIG.BASE_URL}/upload`, { method: 'POST', body: fd, credentials: 'include' });
+    return await res.json();
+  } catch (e) { return { ok: false, data: null, error: 'Upload failed. Check your connection and try again.' }; }
 }
 
 /* ------------------------------------------------------------------ */
@@ -48,6 +84,7 @@ const mock = (() => {
       { id: 7, username: 'karim', email: 'karim@example.com', displayName: 'Karim Nabil', bio: 'Graph theory nerd.', avatarUrl: null, isActive: true, createdAt: ago(30000) },
     ],
     pw: {},
+    media: [{ id: 1, postId: 4, mediaType: 'image', mediaUrl: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#18253a"/><stop offset="1" stop-color="#0f141a"/></linearGradient></defs><rect width="800" height="420" fill="url(#g)"/><g stroke="#5B93FF" stroke-opacity=".6" stroke-width="2"><path d="M140 300L300 130L470 250L650 110M300 130L400 340M470 250L400 340"/></g><g fill="#5B93FF"><circle cx="140" cy="300" r="12"/><circle cx="300" cy="130" r="12"/><circle cx="470" cy="250" r="12"/><circle cx="400" cy="340" r="12"/></g><circle cx="650" cy="110" r="14" fill="#F3B64B"/></svg>') }],
     friends: [[1, 2], [1, 3], [2, 4], [3, 7], [4, 6]],
     follows: [[1, 4], [5, 1], [6, 1]],
     requests: [{ id: 1, fromId: 5, toId: 1, status: 'pending' }, { id: 2, fromId: 1, toId: 6, status: 'pending' }],
@@ -56,7 +93,7 @@ const mock = (() => {
       { id: 2, authorId: 3, content: 'JavaFX tip: keep your DB calls off the UI thread. #java #javafx', visibility: 'public', createdAt: ago(120), updatedAt: ago(120) },
       { id: 3, authorId: 4, content: 'Dark mode first. Always. #design', visibility: 'friends', createdAt: ago(300), updatedAt: ago(300) },
       { id: 4, authorId: 7, content: 'BFS finds the shortest path in an unweighted graph - friends of friends of friends. #graphs #algorithms', visibility: 'public', createdAt: ago(600), updatedAt: ago(600) },
-      { id: 5, authorId: 1, content: 'Working on SocialSphere - social network graph analysis. #java #graphs', visibility: 'public', createdAt: ago(900), updatedAt: ago(900) },
+      { id: 5, authorId: 1, content: 'Working on Nexora - social network graph analysis. #java #graphs', visibility: 'public', createdAt: ago(900), updatedAt: ago(900) },
       { id: 6, authorId: 5, content: 'Anyone up for a study group this weekend? #java', visibility: 'public', createdAt: ago(1500), updatedAt: ago(1500) },
     ],
     comments: [{ id: 1, postId: 5, authorId: 2, content: 'Looks great, ship it!', createdAt: ago(800) }],
@@ -123,7 +160,7 @@ const mock = (() => {
       const u = user(need()); const n = a.user || {};
       if (n.username && !/^[\p{L}\p{N}_.]{3,30}$/u.test(n.username)) fail("Username must be 3 to 30 characters: letters, digits, '_' or '.'.");
       if (n.username && db.users.some(x => x.id !== u.id && x.username === n.username)) fail('Username is already taken.');
-      if (n.avatarUrl && !/^https?:\/\//.test(n.avatarUrl)) fail('Avatar must be an http or https link (500 characters at most).');
+      if (n.avatarUrl && !/^(https?:\/\/|data:image\/|blob:)/.test(n.avatarUrl)) fail('Avatar must be an http or https link (500 characters at most).');
       if (n.displayName && n.displayName.length > 60) fail('Display name can have 60 characters at most.');
       Object.assign(u, { username: n.username || u.username, displayName: n.displayName || null, bio: n.bio || null, avatarUrl: n.avatarUrl || null }); return strip(u);
     },
@@ -181,12 +218,20 @@ const mock = (() => {
       const p = { id: nid(), authorId: me, content: c, visibility: a.visibility || settingsOf(me).postVisibility, createdAt: ago(0), updatedAt: ago(0) }; db.posts.unshift(p); return deco(p);
     },
     getPost: a => deco(viewable(a.postId)),
+    addPostMedia: a => {
+      const p = viewable(a.postId); if (p.authorId !== me) fail('Only the author can add media to this post.');
+      if (db.media.filter(m => m.postId === p.id).length >= 10) fail('A post can have 10 media files at most.');
+      if (!a.url) fail('Media URL is required.');
+      const m = { id: nid(), postId: p.id, mediaUrl: a.url, mediaType: a.type === 'video' ? 'video' : 'image' }; db.media.push(m); return m;
+    },
+    getPostMedia: a => { viewable(a.postId); return db.media.filter(m => m.postId === a.postId); },
+    deleteMedia: a => { const m = db.media.find(x => x.id === a.mediaId); if (!m) return false; const p = db.posts.find(x => x.id === m.postId); if (!p || p.authorId !== me) fail('Only the author can do this.'); db.media = db.media.filter(x => x !== m); return true; },
     editPost: a => { const p = viewable(a.postId); if (p.authorId !== me) fail('Only the author can do this.'); if (!(a.content || '').trim()) fail('Post content cannot be empty.'); p.content = a.content.trim(); p.updatedAt = ago(0); return deco(p); },
     changePostVisibility: a => { const p = viewable(a.postId); if (p.authorId !== me) fail('Only the author can do this.'); p.visibility = a.visibility; return deco(p); },
     deletePost: a => { const p = viewable(a.postId); if (p.authorId !== me) fail('Only the author can do this.'); db.posts = db.posts.filter(x => x !== p); return true; },
     getUserPosts: a => { need(); return page(db.posts.filter(p => p.authorId === a.authorId && canSee(p, me)).sort((x, y) => new Date(y.createdAt) - new Date(x.createdAt)), a.page).map(deco); },
     searchByHashtag: a => { need(); const t = (a.tag || '').replace(/^#/, '').toLowerCase(); if (!/^[\p{L}\p{N}_]{1,100}$/u.test(t)) fail('Hashtag must be 1 to 100 letters, digits or underscores (no spaces or symbols).'); return page(db.posts.filter(p => canSee(p, me) && tags(p.content).includes(t)).sort((x, y) => new Date(y.createdAt) - new Date(x.createdAt)), a.page).map(deco); },
-    getTrendingHashtags: () => { need(); const c = {}; db.posts.filter(p => p.visibility === 'public').forEach(p => tags(p.content).forEach(t => (c[t] = (c[t] || 0) + 1))); return Object.entries(c).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 10).map(([tag]) => ({ id: 0, tag })); },
+    getTrendingHashtags: () => { need(); const c = {}; db.posts.filter(p => p.visibility === 'public').forEach(p => tags(p.content).forEach(t => (c[t] = (c[t] || 0) + 1))); return Object.entries(c).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 10).map(([tag, count]) => ({ id: 0, tag, count })); },
 
     addComment: a => { viewable(a.postId); const c = (a.content || '').trim(); if (!c) fail('Comment cannot be empty.'); const cm = { id: nid(), postId: a.postId, authorId: me, content: c, createdAt: ago(0) }; db.comments.push(cm); notify(db.posts.find(p => p.id === a.postId).authorId, me, 'comment', a.postId); return cm; },
     editComment: a => { const c = db.comments.find(x => x.id === a.commentId); if (!c) fail('Comment not found.'); if (c.authorId !== need()) fail('Only the author can edit this comment.'); c.content = a.content; return c; },

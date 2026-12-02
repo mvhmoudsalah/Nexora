@@ -1,5 +1,5 @@
 'use strict';
-/* SocialSphere frontend - talks to the backend only through api() from api.js */
+/* Nexora frontend - talks to the backend only through api() from api.js */
 
 /* ---------------- helpers ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -26,6 +26,7 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/>',
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12z"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.2A5.5 5.5 0 0 1 21.5 20"/>',
   group: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
@@ -34,6 +35,7 @@ const ICONS = {
   heart: '<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>',
   share: '<path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12M8 7l4-4 4 4"/>',
   more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/>', camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', back: '<path d="M15 5l-7 7 7 7"/>',
   send: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
   check: '<path d="M5 12l5 5L20 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -90,16 +92,42 @@ function getUser(id) {
   return userCache.get(id);
 }
 const nameOf = u => u.displayName || u.username;
-const AV_COLORS = ['#0a84ff', '#30d158', '#ff9f0a', '#ff375f', '#bf5af2', '#64d2ff', '#ff6482', '#5e5ce6'];
+const AV_COLORS = [['#5B93FF', '#3A5FD9'], ['#2FBF8F', '#1E8F7A'], ['#F0A64A', '#D9732B'], ['#EE6A8B', '#C23E6B'], ['#9B7BEA', '#6A4FC4'], ['#3DB8D9', '#2B7FB3'], ['#E8806A', '#C4503F'], ['#7C8CF0', '#4F5BC9']];
 function avatar(u, size = 40) {
-  const base = { class: 'avatar', style: `width:${size}px;height:${size}px;font-size:${Math.round(size * .4)}px;background:${AV_COLORS[u.id % AV_COLORS.length]}` };
-  if (u.avatarUrl && /^https?:/i.test(u.avatarUrl)) return h('span', base, h('img', { src: u.avatarUrl, alt: '' }));
+  const [c1, c2] = AV_COLORS[u.id % AV_COLORS.length];
+  const base = { class: 'avatar', style: `width:${size}px;height:${size}px;font-size:${Math.round(size * .4)}px;background:linear-gradient(145deg,${c1},${c2})` };
+  if (u.avatarUrl && /^(https?:|data:image\/|blob:|\/)/i.test(u.avatarUrl)) return h('span', base, h('img', { src: mediaSrc(u.avatarUrl), alt: '' }));
   return h('span', base, (nameOf(u)[0] || '?').toUpperCase());
 }
+/* Graph motif: a deterministic "constellation" of nodes and edges, seeded per user. */
+function constellation(seed, W = 600, H = 200, n = 18, animate = false) {
+  let a = (seed * 2654435761 + 1013904223) >>> 0;
+  const rnd = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pts = Array.from({ length: n }, () => [Math.round(rnd() * W), Math.round(rnd() * H), 2 + rnd() * 2.4]);
+  const seen = new Set(), lines = [];
+  pts.forEach((p, i) => {
+    pts.map((q, j) => [j, (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2]).filter(x => x[0] !== i).sort((x, y) => x[1] - y[1]).slice(0, 2).forEach(([j]) => {
+      const k = i < j ? i + '-' + j : j + '-' + i; if (seen.has(k)) return; seen.add(k);
+      lines.push(`<line pathLength="1" style="--d:${(lines.length * 0.045).toFixed(2)}s" x1="${p[0]}" y1="${p[1]}" x2="${pts[j][0]}" y2="${pts[j][1]}"/>`);
+    });
+  });
+  const hot = new Set([Math.floor(rnd() * n), Math.floor(rnd() * n), Math.floor(rnd() * n)]);
+  const dots = pts.map((p, i) => hot.has(i) ? `<circle class="halo" cx="${p[0]}" cy="${p[1]}" r="${p[2] * 3.2}"/><circle class="hot" cx="${p[0]}" cy="${p[1]}" r="${p[2] + .6}"/>` : `<circle class="n" style="--d:${(.15 + i * .05).toFixed(2)}s" cx="${p[0]}" cy="${p[1]}" r="${p[2]}"/>`);
+  // Animated "shortest path": a route that draws itself through a few nodes, then a pulse keeps travelling along it.
+  let route = '';
+  if (animate === true) {
+    const ids = [...new Set([...hot, 0, Math.floor(n / 2), n - 1])].slice(0, 5).sort((x, y) => pts[x][0] - pts[y][0]);
+    const d = 'M' + ids.map(i => pts[i][0] + ' ' + pts[i][1]).join(' L');
+    route = `<path class="route" pathLength="1" d="${d}"/><circle class="pulse" r="5"><animateMotion dur="5s" begin="2.6s" repeatCount="indefinite" path="${d}"/></circle>`;
+  }
+  return h('div', { class: 'cover-art', style: 'width:100%;height:100%', html: `<svg class="constellation${animate ? ' anim' : ''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${lines.join('')}${route}${dots.join('')}</svg>` });
+}
+const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--btn-a)"/><stop offset="1" stop-color="var(--btn-b)"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/><g stroke="#fff" stroke-width="1.8" stroke-linecap="round"><path d="M10 21l6-10 7 9" fill="none"/><path d="M10 21h13" fill="none" opacity=".55"/></g><circle cx="10" cy="21" r="3" fill="#fff"/><circle cx="16" cy="11" r="3" fill="#fff"/><circle cx="23" cy="20" r="3" fill="var(--amber)"/></svg>';
+const brand = () => h('div', { class: 'brand', html: LOGO + '<span>Nexora</span>' });
 function userName(u) { return h('a', { class: 'name', href: '#/profile/' + u.id }, nameOf(u)); }
 function userRow(u, right) {
   return h('div', { class: 'list-item' }, h('a', { href: '#/profile/' + u.id }, avatar(u, 44)),
-    h('div', { class: 'grow' }, h('div', null, userName(u)), h('div', { class: 'muted small ellipsis' }, '@' + u.username)), right);
+    h('div', { class: 'grow' }, h('div', { class: 'ellipsis' }, userName(u)), h('div', { class: 'muted small ellipsis' }, '@' + u.username)), right);
 }
 async function usersFromIds(ids) { return Promise.all(ids.map(getUser)); }
 
@@ -109,32 +137,45 @@ function showAuth() {
   let mode = 'login';
   const err = h('div', { class: 'small', style: 'color:var(--red);min-height:18px;margin-top:8px' });
   const f = { user: h('input', { type: 'text', placeholder: 'Username or email', autocomplete: 'username' }), name: h('input', { type: 'text', placeholder: 'Username' }),
-    email: h('input', { type: 'email', placeholder: 'Email' }), pass: h('input', { type: 'password', placeholder: 'Password (min 8 characters)', autocomplete: 'current-password' }) };
+    email: h('input', { type: 'email', placeholder: 'Email' }), pass: h('input', { type: 'password', placeholder: 'Password', autocomplete: 'current-password' }),
+    newPass: h('input', { type: 'password', placeholder: 'Password (min 8 characters)', autocomplete: 'new-password' }) };
   const submit = h('button', { class: 'btn primary block', onclick: go }, 'Log in');
   const seg = h('div', { class: 'seg', style: 'width:100%' });
   const form = h('div', { class: 'col' });
-  function draw() {
+  let draw = function () {
     seg.replaceChildren(...['login', 'register'].map(m => h('button', { class: mode === m ? 'on' : '', style: 'flex:1', onclick: () => { mode = m; err.textContent = ''; draw(); } }, m === 'login' ? 'Log in' : 'Sign up')));
-    form.replaceChildren(...(mode === 'login' ? [f.user, f.pass] : [f.name, f.email, f.pass]));
+    form.replaceChildren(...(mode === 'login' ? [f.user, f.pass] : [f.name, f.email, f.newPass]));
     submit.textContent = mode === 'login' ? 'Log in' : 'Create account';
-  }
+  };
   async function go() {
     err.textContent = ''; submit.setAttribute('disabled', '');
     let r;
     if (mode === 'register') {
-      r = await api('register', { username: f.name.value.trim(), email: f.email.value.trim(), password: f.pass.value });
-      if (r.ok) r = await api('login', { usernameOrEmail: f.name.value.trim(), password: f.pass.value });
+      r = await api('register', { username: f.name.value.trim(), email: f.email.value.trim(), password: f.newPass.value });
+      if (r.ok) r = await api('login', { usernameOrEmail: f.name.value.trim(), password: f.newPass.value });
     } else r = await api('login', { usernameOrEmail: f.user.value.trim(), password: f.pass.value });
     submit.removeAttribute('disabled');
     if (!r.ok) { err.textContent = r.error; return; }
     await startSession(r.data); location.hash = '#/home';
   }
-  [f.user, f.name, f.email, f.pass].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
+  [f.user, f.name, f.email, f.pass, f.newPass].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
   draw();
-  app.replaceChildren(h('div', { class: 'auth-wrap' }, h('div', { class: 'auth' },
-    h('div', { class: 'logo' }, h('span', null, 'SocialSphere')), h('p', { class: 'muted center', style: 'margin:0 0 18px' }, 'Your social graph, connected.'),
-    h('div', { class: 'card' }, seg, form, err, h('div', { style: 'margin-top:8px' }, submit)),
-    CONFIG.USE_MOCK && h('div', { class: 'demo-note' }, 'Demo mode: log in as ', h('b', null, '7ooqa'), ' / ', h('b', null, 'password123'), '. Data lives in your browser only.'))));
+  const label = (t, el) => h('label', { class: 'field' }, h('span', null, t), el);
+  const heading = h('h2'), lead = h('p', { class: 'lead' }), switchEl = h('div', { class: 'auth-switch' });
+  const baseDraw = draw;
+  draw = function () {
+    baseDraw();
+    form.replaceChildren(...(mode === 'login' ? [label('Username or email', f.user), label('Password', f.pass)] : [label('Username', f.name), label('Email', f.email), label('Password', f.newPass)]));
+    heading.textContent = mode === 'login' ? 'Welcome back' : 'Create your account';
+    lead.textContent = mode === 'login' ? 'Log in to see what your network is up to.' : 'Join to connect with friends and groups.';
+    switchEl.replaceChildren(mode === 'login' ? 'New here? ' : 'Already have an account? ', h('a', { onclick: () => { mode = mode === 'login' ? 'register' : 'login'; err.textContent = ''; Object.values(f).forEach(i => { i.value = ''; }); draw(); } }, mode === 'login' ? 'Create an account' : 'Log in'));
+  };
+  draw();
+  const demo = CONFIG.USE_MOCK && h('div', { class: 'demo-note' }, h('div', { class: 'grow' }, 'Demo mode. Use ', h('b', null, '7ooqa'), ' / ', h('b', null, 'password123'), '. Data stays in this browser.'),
+    h('button', { class: 'btn sm', onclick: () => { mode = 'login'; draw(); f.user.value = '7ooqa'; f.pass.value = 'password123'; f.pass.focus(); } }, 'Fill in'));
+  app.replaceChildren(h('div', { class: 'auth-split' },
+    h('div', { class: 'auth-art' }, constellation(7, 800, 700, 34, true), brand(), h('div', { class: 'copy' }, h('h1', null, 'See how everyone is connected.'), h('p', null, 'Friends, groups and the shortest path between any two people, all in one place.'))),
+    h('div', { class: 'auth-form' }, h('div', { class: 'auth' }, h('div', { class: 'brand brand-m', html: LOGO + '<span>Nexora</span>' }), heading, lead, form, err, h('div', { style: 'margin-top:6px' }, submit), switchEl, demo))));
 }
 
 async function startSession(user) {
@@ -142,6 +183,8 @@ async function startSession(user) {
   const s = await api('getSettings'); state.settings = s.ok ? s.data : null; applyTheme();
   state.liked.clear(); state.saved.clear();
 }
+const PALETTES = [['aurora', 'Aurora', '#7262F4', '#4C7BF6'], ['lagoon', 'Lagoon', '#1E7EA0', '#2B9CC4'], ['ocean', 'Ocean', '#2CC8EC', '#3F95FF'], ['emerald', 'Emerald', '#34D399', '#1CBFB5'], ['sunset', 'Sunset', '#F25A80', '#F2843F']];
+function setPalette(p) { document.documentElement.dataset.palette = p; try { localStorage.setItem('palette', p); } catch (e) { /* storage blocked */ } }
 function applyTheme() {
   const t = lc(state.settings && state.settings.theme);
   const dark = t === 'dark' || (t !== 'light');
@@ -153,17 +196,18 @@ async function logout() { await api('logout'); sessionStorage.removeItem('uid');
 const app = $('#app');
 let mainEl, railEl;
 const NAV = [['home', 'Home', 'home'], ['explore', 'Explore', 'search'], ['notifications', 'Notifications', 'bell'], ['messages', 'Messages', 'chat'],
-  ['friends', 'Friends', 'users'], ['groups', 'Groups', 'group'], ['saved', 'Saved', 'bookmark'], ['profile', 'Profile', 'users'], ['settings', 'Settings', 'gear'], ['moderation', 'Moderation', 'shield']];
+  ['friends', 'Friends', 'users'], ['groups', 'Groups', 'group'], ['saved', 'Saved', 'bookmark'], ['profile', 'Profile', 'user'], ['settings', 'Settings', 'gear'], ['moderation', 'Moderation', 'shield']];
 const hrefFor = k => k === 'profile' ? '#/profile/' + state.me.id : '#/' + k;
 
 function buildShell() {
   const items = NAV.filter(n => n[0] !== 'profile' || true).map(([k, label, ic]) => h('a', { class: 'nav-item', 'data-k': k, href: hrefFor(k) }, icon(ic), h('span', { class: 'nav-label' }, label),
     (k === 'notifications' || k === 'messages') && h('span', { class: 'badge hidden', 'data-b': k })));
   const me = state.me;
-  const side = h('aside', { class: 'side' }, h('div', { class: 'brand' }, h('span', null, 'SocialSphere')), items,
-    h('button', { class: 'btn primary', style: 'margin:10px 4px;justify-content:center', onclick: () => { location.hash = '#/home'; setTimeout(() => { const t = $('.composer textarea'); t && t.focus(); }, 80); } }, icon('plus'), h('span', { class: 'nav-label' }, 'New post')),
+  const side = h('aside', { class: 'side' }, brand(), items,
+    h('button', { class: 'btn primary post-btn', onclick: () => { location.hash = '#/home'; setTimeout(() => { const t = $('.composer textarea'); t && t.focus(); }, 80); } }, icon('plus'), h('span', { class: 'nav-label' }, 'New post')),
     h('div', { class: 'spacer' }),
-    h('div', { class: 'nav-item', onclick: logout }, avatar(me, 32), h('div', { class: 'chip-text grow ellipsis' }, h('div', { class: 'name' }, nameOf(me)), h('div', { class: 'muted tiny' }, 'Log out'))));
+    h('div', { class: 'me-chip' }, h('a', { href: '#/profile/' + me.id }, avatar(me, 36)), h('div', { class: 'chip-text grow' }, h('div', { class: 'name ellipsis' }, nameOf(me)), h('div', { class: 'muted tiny ellipsis' }, '@' + me.username)),
+      h('button', { class: 'btn ghost', title: 'Log out', 'aria-label': 'Log out', onclick: logout }, icon('logout'))));
   mainEl = h('main', { class: 'main', id: 'main' }); railEl = h('aside', { class: 'rail' });
   const tab = (k, ic, label) => h('a', { class: 'tab', 'data-k': k, href: hrefFor(k) }, icon(ic), label, (k === 'notifications' || k === 'messages') && h('span', { class: 'badge hidden', 'data-b': k }));
   const more = h('a', { class: 'tab', 'data-k': 'more', onclick: moreSheet }, icon('more'), 'More');
@@ -171,7 +215,7 @@ function buildShell() {
   app.replaceChildren(h('div', { class: 'shell' }, side, mainEl, railEl), tabbar);
 }
 function moreSheet() {
-  openModal('More', h('div', { class: 'list' }, ...[['profile', 'Profile', 'users'], ['friends', 'Friends', 'users'], ['groups', 'Groups', 'group'], ['saved', 'Saved', 'bookmark'], ['moderation', 'Moderation', 'shield'], ['settings', 'Settings', 'gear']]
+  openModal('More', h('div', { class: 'list' }, ...[['profile', 'Profile', 'user'], ['friends', 'Friends', 'users'], ['groups', 'Groups', 'group'], ['saved', 'Saved', 'bookmark'], ['moderation', 'Moderation', 'shield'], ['settings', 'Settings', 'gear']]
     .map(([k, l, ic]) => h('a', { class: 'list-item', href: hrefFor(k), style: 'color:var(--text)', onclick: e => e.target.closest('.overlay').remove() }, icon(ic), l))),
     close => [h('button', { class: 'btn', onclick: () => { close(); logout(); } }, icon('logout'), 'Log out'), h('button', { class: 'btn', onclick: close }, 'Close')]);
 }
@@ -204,7 +248,7 @@ async function route() {
   mainEl.replaceChildren(spinner());
   for (const [re, fn] of routes) {
     const m = location.hash.match(re);
-    if (m) { try { const el = await fn(m); if (el) mainEl.replaceChildren(el); } catch (e) { console.error(e); mainEl.replaceChildren(empty('x', 'Something went wrong.')); } break; }
+    if (m) { try { const el = await fn(m); if (el) mainEl.replaceChildren(h('div', { class: 'page' }, el)); } catch (e) { console.error(e); mainEl.replaceChildren(empty('x', 'Something went wrong.')); } break; }
   }
   loadRail(); refreshBadges(); every(20000, refreshBadges);
 }
@@ -215,7 +259,7 @@ async function loadRail() {
   if (!railEl || !railEl.isConnected) return;
   const [tr, rec] = await Promise.all([api('getTrendingHashtags'), api('getRecommendations')]);
   const trend = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Trending'),
-    h('div', { class: 'row wrap' }, ...(tr.ok && tr.data.length ? tr.data.map(t => h('a', { class: 'chip', href: '#/tag/' + t.tag }, '#' + t.tag)) : [h('span', { class: 'muted small' }, 'Nothing trending yet.')])));
+    ...(tr.ok && tr.data.length ? tr.data.slice(0, 6).map(t => h('a', { class: 'trend', href: '#/tag/' + t.tag }, '#' + t.tag, t.count ? h('small', null, t.count + (t.count === 1 ? ' post' : ' posts')) : null)) : [h('span', { class: 'muted small' }, 'Nothing trending yet.')]));
   const sug = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'People you may know'));
   const list = h('div', { class: 'list' });
   const rs = rec.ok ? rec.data.slice(0, 4) : [];
@@ -233,12 +277,31 @@ function linkify(text) {
 }
 const VIS_ICON = { public: 'globe', friends: 'users', private: 'lock' };
 
+function lightbox(images, start) {
+  let i = start;
+  const img = h('img', { alt: '' }), close = () => { ov.remove(); document.removeEventListener('keydown', key); };
+  const show = () => { img.src = mediaSrc(images[i].mediaUrl); prev.classList.toggle('hidden', images.length < 2); next.classList.toggle('hidden', images.length < 2); };
+  const go = d => { i = (i + d + images.length) % images.length; show(); };
+  const key = e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1); };
+  const prev = h('button', { class: 'lb-nav prev', 'aria-label': 'Previous', onclick: e => { e.stopPropagation(); go(-1); } }, icon('back'));
+  const next = h('button', { class: 'lb-nav next', 'aria-label': 'Next', onclick: e => { e.stopPropagation(); go(1); } }, icon('back'));
+  const ov = h('div', { class: 'lightbox', onclick: close }, h('button', { class: 'lb-close', 'aria-label': 'Close', onclick: close }, icon('x')), prev, img, next);
+  document.addEventListener('keydown', key); document.body.append(ov); show();
+}
+function mediaGrid(items) {
+  const imgs = items.filter(m => lc(m.mediaType) === 'image');
+  return h('div', { class: 'media n' + Math.min(items.length, 4) }, items.map(m => lc(m.mediaType) === 'video'
+    ? h('div', { class: 'tile' }, h('video', { src: mediaSrc(m.mediaUrl), controls: true, preload: 'metadata', playsinline: true }))
+    : h('button', { class: 'tile', 'aria-label': 'View photo', onclick: () => lightbox(imgs, imgs.indexOf(m)) }, h('img', { src: mediaSrc(m.mediaUrl), alt: '', loading: 'lazy' }))));
+}
+
 function postCard(post, onRemove) {
   const id = post.id;
   if (post.likedByMe) state.liked.add(id); if (post.savedByMe) state.saved.add(id);
   let likeCount = post.likeCount || 0, commentCount = post.commentCount || 0;
   const mine = post.authorId === state.me.id;
-  const card = h('div', { class: 'card post' });
+  const card = h('article', { class: 'post' });
+  const main = h('div', { class: 'post-main' }), head = h('div', { class: 'post-head' }), av = h('div');
   const body = h('div', { class: 'post-body' }, linkify(post.content));
   const likeBtn = h('button', { class: 'act', onclick: toggleLike });
   const cmtBtn = h('button', { class: 'act', onclick: toggleComments });
@@ -263,7 +326,7 @@ function postCard(post, onRemove) {
   }
   async function toggleComments() {
     if (commentsBox) { commentsBox.remove(); commentsBox = null; return; }
-    commentsBox = h('div', { class: 'comments' }, spinner()); card.append(commentsBox);
+    commentsBox = h('div', { class: 'comments' }, spinner()); main.append(commentsBox);
     const list = h('div'); const input = h('input', { type: 'text', placeholder: 'Write a comment...' });
     const send = async () => {
       const v = input.value.trim(); if (!v) return;
@@ -306,10 +369,14 @@ function postCard(post, onRemove) {
 
   getUser(post.authorId).then(u => {
     const vis = lc(post.visibility);
-    card.prepend(h('div', { class: 'row' }, h('a', { href: '#/profile/' + u.id }, avatar(u, 42)), h('div', { class: 'grow' }, h('div', null, userName(u)),
-      h('div', { class: 'muted tiny row', style: 'gap:4px' }, timeAgo(post.createdAt), '·', h('span', { class: 'ic', style: 'width:12px;height:12px', title: vis, html: `<svg viewBox="0 0 24 24">${ICONS[VIS_ICON[vis]] || ''}</svg>` }))), wrap), body);
+    av.replaceWith(h('a', { href: '#/profile/' + u.id }, avatar(u, 42)));
+    head.replaceChildren(userName(u), h('span', { class: 'handle' }, '@' + u.username), h('span', { class: 'time' }, '· ' + timeAgo(post.createdAt)),
+      ...(vis && vis !== 'public' ? [h('span', { class: 'vis', title: vis, html: `<span class="ic" style="width:14px;height:14px"><svg viewBox="0 0 24 24">${ICONS[VIS_ICON[vis]] || ''}</svg></span>` })] : []), wrap);
   });
-  card.append(h('div', { class: 'post-actions' }, likeBtn, cmtBtn, h('button', { class: 'act', onclick: share }, icon('share')), saveBtn));
+  const mediaBox = h('div');
+  (post.media ? Promise.resolve({ ok: true, data: post.media }) : api('getPostMedia', { postId: id })).then(r => { if (r.ok && r.data.length) mediaBox.replaceWith(mediaGrid(r.data)); });
+  main.append(head, body, mediaBox, h('div', { class: 'post-actions' }, likeBtn, cmtBtn, h('button', { class: 'act', title: 'Share', onclick: share }, icon('share')), saveBtn));
+  card.append(av, main);
   paint();
   return card;
 }
@@ -339,16 +406,43 @@ const postsPager = (method, args) => pagedList(async p => { const r = await api(
 /* ---------------- home ---------------- */
 async function viewHome() {
   const wrap = h('div');
-  const ta = h('textarea', { placeholder: "What's on your mind? Use #hashtags", maxlength: 10000 });
+  const ta = h('textarea', { placeholder: "What's happening? Use #hashtags", maxlength: 10000 });
   const vis = h('select', null, h('option', { value: '' }, 'Default'), h('option', { value: 'public' }, 'Public'), h('option', { value: 'friends' }, 'Friends'), h('option', { value: 'private' }, 'Only me'));
   const feed = h('div', { class: 'stack' });
+  let files = []; const previews = h('div', { class: 'previews' });
+  const picker = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, class: 'hidden' });
+  const drawPreviews = () => previews.replaceChildren(...files.map((f, i) => h('div', { class: 'preview' },
+    f.kind === 'video' ? h('video', { src: f.url, muted: true, preload: 'metadata' }) : h('img', { src: f.url, alt: '' }), f.kind === 'video' && h('span', { class: 'vtag' }, 'Video'),
+    h('button', { class: 'rm', title: 'Remove', 'aria-label': 'Remove', onclick: () => { URL.revokeObjectURL(f.url); files.splice(i, 1); drawPreviews(); } }, icon('x')))));
+  picker.onchange = () => {
+    for (const f of picker.files) {
+      const kind = mediaKind(f);
+      if (!kind) { toast(f.name + ': only images and videos are supported.', 'err'); continue; }
+      if (f.size > UPLOAD_LIMITS[kind]) { toast(`${f.name} is too large (${UPLOAD_LIMITS[kind] >> 20} MB maximum).`, 'err'); continue; }
+      if (files.length >= 10) { toast('A post can have 10 files at most.', 'err'); break; }
+      files.push({ file: f, kind, url: URL.createObjectURL(f) });
+    }
+    picker.value = ''; drawPreviews();
+  };
+  const attach = h('button', { class: 'icon-btn', title: 'Add photos or videos', 'aria-label': 'Add photos or videos', onclick: () => picker.click() }, icon('image'));
   const btn = h('button', { class: 'btn primary', onclick: async () => {
-    if (!ta.value.trim()) return;
-    const p = await act(api('createPost', { content: ta.value, visibility: vis.value || null })); if (!p) return;
+    if (!ta.value.trim()) { toast('Write something to post.', 'err'); return; }
+    btn.setAttribute('disabled', '');
+    const p = await act(api('createPost', { content: ta.value, visibility: vis.value || null }));
+    if (!p) { btn.removeAttribute('disabled'); return; }
+    for (let i = 0; i < files.length; i++) {
+      btn.textContent = `Uploading ${i + 1} of ${files.length}`;
+      const up = await uploadFile(files[i].file);
+      if (!up.ok) { toast(up.error, 'err'); continue; }
+      const m = await api('addPostMedia', { postId: p.id, url: up.data.url, type: up.data.type });
+      if (!m.ok) toast(m.error, 'err');
+    }
+    files.forEach(f => URL.revokeObjectURL(f.url)); files = []; drawPreviews();
+    btn.textContent = 'Post'; btn.removeAttribute('disabled');
     ta.value = ''; feed.prepend(postCard(p)); const e = $('.empty', feed); e && e.remove();
   } }, 'Post');
-  wrap.append(h('div', { class: 'page-title' }, 'Home'), h('div', { class: 'card composer', style: 'display:flex;gap:12px' }, avatar(state.me, 44),
-    h('div', { class: 'grow' }, ta, h('div', { class: 'row between bar' }, vis, btn))), h('div', { style: 'height:12px' }), feed);
+  wrap.append(h('div', { class: 'page-title' }, 'Home'), h('div', { class: 'composer' }, avatar(state.me, 42),
+    h('div', { class: 'grow' }, ta, previews, h('div', { class: 'row between bar' }, h('div', { class: 'row', style: 'gap:6px' }, attach, vis), btn), picker)), feed);
   feed.append(spinner());
   // Backend has no "feed" endpoint: build it from me + friends + people I follow.
   const me = state.me.id;
@@ -387,13 +481,22 @@ async function viewProfile(id) {
   const me = state.me.id, isMe = id === me;
   const [fr, fol, fing] = await Promise.all([api('getFriends', { userId: id }), api('getFollowers', { userId: id }), api('getFollowing', { userId: id })]);
   const friends = fr.ok ? fr.data : [], followers = fol.ok ? fol.data : [], following = fing.ok ? fing.data : [];
-  const head = h('div', { class: 'card' }, h('div', { class: 'cover' }));
-  const actions = h('div', { class: 'row wrap' });
-  const stats = h('div', { class: 'stats' }, [['Friends', friends.length], ['Followers', followers.length], ['Following', following.length]].map(([l, n]) => h('div', null, h('b', null, String(n)), ' ', h('span', { class: 'muted' }, l))));
-  head.append(h('div', { class: 'profile-head' }, h('div', { class: 'row between', style: 'align-items:flex-end' }, avatar(u, 88), actions),
-    h('h2', { style: 'margin-top:10px' }, nameOf(u)), h('div', { class: 'muted' }, '@' + u.username), u.bio && h('p', { style: 'margin:10px 0 0;white-space:pre-wrap' }, u.bio), stats));
-  const wrap = h('div', null, head);
+  const [c1, c2] = AV_COLORS[u.id % AV_COLORS.length];
+  const joined = u.createdAt && !isNaN(new Date(u.createdAt)) ? new Date(u.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : '';
 
+  const bar = h('div', { class: 'page-title profile-bar' },
+    h('button', { class: 'icon-btn', 'aria-label': 'Back', onclick: () => history.length > 1 ? history.back() : (location.hash = '#/home') }, icon('back')),
+    h('div', { class: 'grow' }, h('div', { class: 'bar-name ellipsis' }, nameOf(u)), h('div', { class: 'muted tiny' }, '@' + u.username)));
+  const cover = h('div', { class: 'cover' }, constellation(id, 600, 150, 16, 'lite'));
+  const actions = h('div', { class: 'row wrap actions' });
+  const badges = [isMe && 'You', !isMe && following.includes(me) && 'Follows you'].filter(Boolean).map(t => h('span', { class: 'tag' }, t));
+  const head = h('div', { class: 'profile-head' },
+    h('div', { class: 'row between', style: 'align-items:flex-end' }, h('div', { class: 'av-pop' }, avatar(u, 104)), actions),
+    h('div', { class: 'who' }, h('h2', null, nameOf(u)), ...badges),
+    h('div', { class: 'meta muted' }, '@' + u.username, joined && h('span', null, ' · Joined ' + joined)),
+    u.bio && h('p', { class: 'bio' }, u.bio));
+
+  let connection = null;
   if (isMe) {
     actions.append(h('button', { class: 'btn', onclick: () => editProfileDialog(u) }, icon('edit'), 'Edit profile'), h('a', { class: 'btn', href: '#/settings' }, icon('gear'), 'Settings'));
   } else {
@@ -407,6 +510,7 @@ async function viewProfile(id) {
     const paint = () => {
       friendBtn.className = 'btn ' + (relation === 'none' || relation === 'incoming' ? 'primary' : '');
       friendBtn.replaceChildren(icon(relation === 'friend' ? 'check' : 'plus'), { friend: 'Friends', none: 'Add friend', outgoing: 'Requested', incoming: 'Accept request' }[relation]);
+      followBtn.className = 'btn' + (isFollowing ? ' soft' : '');
       followBtn.replaceChildren(isFollowing ? 'Following' : 'Follow');
     };
     friendBtn.onclick = async () => {
@@ -425,29 +529,70 @@ async function viewProfile(id) {
       mw.append(m); setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true })); };
     actions.append(friendBtn, followBtn, msg, mw); paint();
 
-    // graph insight: mutual friends + shortest path
+    // graph insight: shortest path + mutual friends
     const [mut, path] = await Promise.all([api('getMutualFriends', { a: me, b: id }), api('getShortestPath', { fromId: me, toId: id })]);
     const mutual = mut.ok ? mut.data : [], p = path.ok ? path.data : [];
     if (mutual.length || p.length > 2 || relation === 'friend') {
-      const card = h('div', { class: 'card', style: 'margin-top:12px' }, h('div', { class: 'card-title' }, 'Connection'));
-      if (p.length) { const us = await usersFromIds(p); card.append(h('div', { class: 'path' }, ...us.flatMap((x, i) => [i ? h('span', { class: 'arrow' }, '→') : null, h('a', { class: 'chip' + (i === 0 || i === us.length - 1 ? '' : ' plain'), href: '#/profile/' + x.id }, i === 0 ? 'You' : nameOf(x))])),
-        h('div', { class: 'muted small', style: 'margin-top:6px' }, p.length === 2 ? 'Direct friends' : `${p.length - 1} degrees of separation`)); }
-      if (mutual.length) { const us = await usersFromIds(mutual.slice(0, 6)); card.append(h('div', { class: 'muted small', style: 'margin:10px 0 6px' }, `${mutual.length} mutual friend${mutual.length > 1 ? 's' : ''}`), h('div', { class: 'row wrap' }, ...us.map(x => h('a', { href: '#/profile/' + x.id, title: nameOf(x) }, avatar(x, 30))))); }
-      wrap.append(card);
+      connection = h('div', { class: 'connection' }, h('div', { class: 'card-title' }, 'How you\'re connected'));
+      if (p.length) {
+        const us = await usersFromIds(p);
+        connection.append(h('div', { class: 'hops' }, ...us.flatMap((x, i) => [i ? h('div', { class: 'link', style: `--i:${i}` }) : null,
+          h('div', { class: 'hop' + (i === us.length - 1 ? ' end' : ''), style: `--i:${i}` }, h('a', { href: '#/profile/' + x.id }, avatar(x, 40)), h('a', { class: 'ellipsis', href: '#/profile/' + x.id }, i === 0 ? 'You' : nameOf(x).split(' ')[0]))])));
+        const via = us.slice(1, -1).map(nameOf);
+        connection.append(h('div', { class: 'caption' }, p.length === 2 ? h('span', null, h('b', null, 'Direct friends')) : h('span', null, h('b', null, (p.length - 1) + ' degrees of separation'), via.length ? ' via ' + via.join(', ') : '')));
+      }
+      if (mutual.length) {
+        const us = await usersFromIds(mutual.slice(0, 5));
+        connection.append(h('div', { class: 'mutuals' }, h('div', { class: 'stackav' }, ...us.map(x => h('a', { href: '#/profile/' + x.id, title: nameOf(x) }, avatar(x, 28)))), h('span', null, `${mutual.length} mutual friend${mutual.length > 1 ? 's' : ''}`)));
+      }
     }
   }
-  wrap.append(h('div', { class: 'page-title', style: 'margin-top:22px;font-size:20px' }, 'Posts'), postsPager('getUserPosts', { authorId: id }));
-  return wrap;
+
+  // tabs: Posts / Friends / Followers / Following with a sliding indicator
+  const tabs = [['posts', 'Posts', null], ['friends', 'Friends', friends.length], ['followers', 'Followers', followers.length], ['following', 'Following', following.length]];
+  const lists = { friends, followers, following };
+  const emptyText = { friends: 'No friends yet.', followers: 'No followers yet.', following: 'Not following anyone yet.' };
+  let tab = 'posts';
+  const body = h('div', { class: 'tab-body' }), ind = h('i', { class: 'ind' });
+  const btns = tabs.map(([k, l, n]) => h('button', { class: k === tab ? 'on' : '', onclick: () => select(k) }, l, n != null && h('span', { class: 'count' }, String(n))));
+  const seg = h('div', { class: 'seg slide' }, ind, ...btns);
+  const moveInd = () => { const on = $('button.on', seg); if (on && on.offsetWidth) { ind.style.width = on.offsetWidth + 'px'; ind.style.transform = `translateX(${on.offsetLeft}px)`; } };
+  async function show() {
+    const t = tab; body.replaceChildren(spinner()); let el;
+    if (t === 'posts') el = postsPager('getUserPosts', { authorId: id });
+    else if (!lists[t].length) el = empty('users', emptyText[t]);
+    else { const us = await usersFromIds(lists[t]); if (t !== tab) return; el = h('div', { class: 'card' }, h('div', { class: 'list' }, us.map(x => userRow(x)))); }
+    body.replaceChildren(el); body.classList.remove('swap'); void body.offsetWidth; body.classList.add('swap');
+  }
+  function select(k) { tab = k; btns.forEach((b, i) => b.classList.toggle('on', tabs[i][0] === k)); moveInd(); show(); }
+  setTimeout(moveInd, 80); if (window.ResizeObserver) new ResizeObserver(moveInd).observe(seg);
+  show();
+  return h('div', { class: 'profile' }, bar, cover, head, connection, seg, body);
 }
 
 function editProfileDialog(u) {
-  const f = { username: h('input', { type: 'text', value: u.username }), displayName: h('input', { type: 'text', value: u.displayName || '', maxlength: 60 }),
-    avatarUrl: h('input', { type: 'url', value: u.avatarUrl || '', placeholder: 'https://...' }), bio: h('textarea', null, u.bio || '') };
+  const f = { username: h('input', { type: 'text', value: u.username }), displayName: h('input', { type: 'text', value: u.displayName || '', maxlength: 60 }), bio: h('textarea', null, u.bio || '') };
   const field = (l, el) => h('label', { class: 'field' }, h('span', null, l), el);
-  openModal('Edit profile', h('div', { class: 'col' }, field('Username', f.username), field('Display name', f.displayName), field('Avatar URL', f.avatarUrl), field('Bio', f.bio)), close => [
+  let newFile = null, removed = false, shown = u.avatarUrl;
+  const avBox = h('div'), picker = h('input', { type: 'file', accept: 'image/*', class: 'hidden' });
+  const removeBtn = h('button', { class: 'btn sm', onclick: () => { removed = true; newFile = null; shown = null; drawAv(); } }, 'Remove');
+  function drawAv() { avBox.replaceChildren(avatar({ ...u, avatarUrl: shown }, 72)); removeBtn.classList.toggle('hidden', !shown); }
+  picker.onchange = () => {
+    const file = picker.files[0]; picker.value = ''; if (!file) return;
+    if (mediaKind(file) !== 'image') return toast('Choose an image file.', 'err');
+    if (file.size > UPLOAD_LIMITS.image) return toast('That photo is too large (10 MB maximum).', 'err');
+    newFile = file; removed = false; shown = URL.createObjectURL(file); drawAv();
+  };
+  drawAv();
+  const photo = h('div', { class: 'row avatar-edit' }, avBox, h('div', { class: 'col', style: 'gap:8px' }, h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => picker.click() }, icon('camera'), 'Upload photo'), removeBtn), h('div', { class: 'muted tiny' }, 'JPG or PNG, cropped to a square.')), picker);
+  openModal('Edit profile', h('div', { class: 'col' }, photo, field('Username', f.username), field('Display name', f.displayName), field('Bio', f.bio)), close => [
     h('button', { class: 'btn', onclick: close }, 'Cancel'),
-    h('button', { class: 'btn primary', onclick: async () => {
-      const nu = await act(api('updateProfile', { user: { id: u.id, username: f.username.value.trim(), email: u.email, displayName: f.displayName.value, avatarUrl: f.avatarUrl.value, bio: f.bio.value } }), 'Profile updated');
+    h('button', { class: 'btn primary', onclick: async e => {
+      const saveBtn = e.currentTarget; saveBtn.setAttribute('disabled', '');
+      let avatarUrl = removed ? '' : (u.avatarUrl || '');
+      if (newFile) { const up = await uploadFile(newFile, { avatar: true }); if (!up.ok) { toast(up.error, 'err'); saveBtn.removeAttribute('disabled'); return; } avatarUrl = up.data.url; }
+      const nu = await act(api('updateProfile', { user: { id: u.id, username: f.username.value.trim(), email: u.email, displayName: f.displayName.value, avatarUrl, bio: f.bio.value } }), 'Profile updated');
+      saveBtn.removeAttribute('disabled');
       if (nu) { state.me = nu; userCache.set(nu.id, Promise.resolve(nu)); close(); buildShell(); route(); }
     } }, 'Save')]);
 }
@@ -569,8 +714,8 @@ async function viewGroups() {
   const r = await api('getMyGroups'); const gs = r.ok ? r.data : [];
   const joinInput = h('input', { type: 'text', placeholder: 'Group ID', style: 'width:110px' });
   const wrap = h('div', null, h('div', { class: 'page-title between' }, h('span', null, 'Groups'), h('button', { class: 'btn primary sm', onclick: createDialog }, icon('plus'), 'New group')),
-    h('div', { class: 'card row', style: 'margin-bottom:12px' }, h('span', { class: 'muted small' }, 'Join with an ID'), joinInput, h('button', { class: 'btn sm', onclick: async () => { const d = await act(api('joinGroup', { groupId: +joinInput.value }), 'Joined group'); if (d !== undefined) route(); else if (d === false) toast('You are already a member'); } }, 'Join')),
-    ...(gs.length ? gs.map(g => h('a', { class: 'card row', href: '#/groups/' + g.id, style: 'color:var(--text);text-decoration:none;margin-bottom:12px' }, h('span', { class: 'avatar', style: 'width:48px;height:48px;background:var(--accent)' }, icon('group')),
+    h('div', { class: 'card row' }, h('span', { class: 'muted small' }, 'Join with an ID'), joinInput, h('button', { class: 'btn sm', onclick: async () => { const d = await act(api('joinGroup', { groupId: +joinInput.value }), 'Joined group'); if (d !== undefined) route(); else if (d === false) toast('You are already a member'); } }, 'Join')),
+    ...(gs.length ? gs.map(g => h('a', { class: 'card row', href: '#/groups/' + g.id, style: 'color:var(--text);text-decoration:none' }, h('span', { class: 'avatar', style: 'width:48px;height:48px;background:var(--accent)' }, icon('group')),
       h('div', { class: 'grow' }, h('div', { class: 'name' }, g.name), h('div', { class: 'muted small ellipsis' }, g.description || 'No description'), h('div', { class: 'muted tiny' }, 'ID ' + g.id)))) : [empty('group', 'You are not in any group yet.')]));
   function createDialog() {
     const name = h('input', { type: 'text', placeholder: 'Group name', maxlength: 100 }), desc = h('textarea', { placeholder: 'Description (optional)' });
@@ -599,7 +744,7 @@ async function viewGroup(id) {
     if (role && role !== 'member' && !isSelf && mr !== 'owner' && (role === 'owner' || mr === 'member')) ctl.append(h('button', { class: 'btn sm danger', onclick: async () => { if (await confirmDialog('Remove ' + nameOf(u) + '?', 'Remove') && await act(api('removeGroupMember', { groupId: id, targetId: u.id }))) route(); } }, 'Remove'));
     list.append(userRow(u, ctl));
   });
-  return h('div', null, head, h('div', { class: 'page-title', style: 'margin:22px 0 10px;font-size:20px' }, `Members (${members.length})`), members.length ? list : empty('users', 'Join the group to see its members.'));
+  return h('div', null, head, h('div', { class: 'section-title' }, `Members (${members.length})`), members.length ? list : empty('users', 'Join the group to see its members.'));
 }
 
 /* ---------------- settings ---------------- */
@@ -623,8 +768,12 @@ async function viewSettings() {
   function deleteDialog() { const p = h('input', { type: 'password', placeholder: 'Confirm with your password' });
     openModal('Delete account', h('div', { class: 'col' }, h('p', { class: 'muted', style: 'margin:0' }, 'This permanently removes your posts, comments, messages and connections.'), p), close => [h('button', { class: 'btn', onclick: close }, 'Cancel'),
       h('button', { class: 'btn danger', onclick: async () => { if (await act(api('deleteAccount', { password: p.value }), 'Account deleted')) { close(); state.me = null; showAuth(); } } }, 'Delete forever')]); }
+  const cur = document.documentElement.dataset.palette || 'aurora';
+  const pal = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Color palette'), h('div', { class: 'palettes' }, PALETTES.map(([k, l, a, b]) =>
+    h('button', { class: 'palette' + (k === cur ? ' on' : ''), onclick: e => { setPalette(k); [...e.currentTarget.parentNode.children].forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); } },
+      h('div', { class: 'sw', style: `background:linear-gradient(135deg,${a},${b})` }), h('b', null, l)))));
   return h('div', { class: 'stack' }, h('div', { class: 'page-title' }, 'Settings'),
-    h('div', { class: 'card row' }, avatar(me, 52), h('div', { class: 'grow' }, h('div', { class: 'name' }, nameOf(me)), h('div', { class: 'muted small' }, '@' + me.username + ' · ' + me.email)), h('a', { class: 'btn', href: '#/profile/' + me.id }, 'View profile')), privacy, pass, danger);
+    h('div', { class: 'card row' }, avatar(me, 52), h('div', { class: 'grow' }, h('div', { class: 'name' }, nameOf(me)), h('div', { class: 'muted small' }, '@' + me.username + ' · ' + me.email)), h('a', { class: 'btn', href: '#/profile/' + me.id }, 'View profile')), pal, privacy, pass, danger);
 }
 
 /* ---------------- moderation ---------------- */
