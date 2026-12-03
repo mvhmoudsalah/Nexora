@@ -1,37 +1,49 @@
 package database;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 
 public final class ConnectDB {
 
+    private static final HikariDataSource DS = createPool();
+
     private ConnectDB() { }
 
-    public static final Connection getConnection() throws SQLException {
-        String host     = System.getenv("DB_HOST");
-        String port     = System.getenv("DB_PORT");
+    private static HikariDataSource createPool() {
+        String host = System.getenv("DB_HOST");
+        String port = System.getenv("DB_PORT");
         String database = System.getenv("DB_NAME");
-        String user     = System.getenv("DB_USER");
+        String user = System.getenv("DB_USER");
         String password = System.getenv("DB_PASSWORD");
 
         if (host == null || port == null || database == null
                 || user == null || password == null) {
-            throw new SQLException("Database environment variables are missing.");
-        }
-
-        try {
-            Class.forName("com.mysql.cj.jdbc.Driver");
-        } catch (ClassNotFoundException e) {
-            throw new SQLException("MySQL Connector/J is not installed.", e);
+            throw new IllegalStateException("Database environment variables are missing.");
         }
 
         // TiDB Cloud requires an encrypted connection.
         String url = "jdbc:mysql://" + host + ":" + port + "/" + database
                 + "?sslMode=VERIFY_IDENTITY"
                 + "&serverTimezone=UTC"
-                + "&useUnicode=true&characterEncoding=utf8"
-                + "&connectTimeout=15000";
-        return DriverManager.getConnection(url, user, password);
+                + "&useUnicode=true&characterEncoding=utf8";
+
+        HikariConfig c = new HikariConfig();
+        c.setJdbcUrl(url);
+        c.setUsername(user);
+        c.setPassword(password);
+        c.setMaximumPoolSize(10);
+        c.setMinimumIdle(2);
+        c.setConnectionTimeout(15000);
+        c.setMaxLifetime(25 * 60 * 1000L);   // recycle before the server closes idle connections
+        c.addDataSourceProperty("cachePrepStmts", "true");
+        c.addDataSourceProperty("prepStmtCacheSize", "250");
+        c.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+        return new HikariDataSource(c);
+    }
+
+    public static Connection getConnection() throws SQLException {
+        return DS.getConnection();
     }
 }
