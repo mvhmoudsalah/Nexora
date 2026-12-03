@@ -26,6 +26,7 @@ import model.system.Notification;
 import model.system.Report;
 
 import model.user.User;
+import model.user.RememberToken;
 import model.user.UserSettings;
 
 import service.GroupService;
@@ -532,5 +533,25 @@ public ApiResponse<Map<Integer, PostStats>> getPostStats(List<Integer> postIds) 
         }
         return socialService.getPostStats(postIds, me);
     });
+}
+public ApiResponse<String> issueRememberToken() {
+    return call(() -> RememberToken.create(requireLogin()));
+}
+
+public ApiResponse<User> resumeSession(String token) {
+    return call(() -> {
+        Integer id = RememberToken.validate(token);
+        if (id == null) throw new SecurityException("Session expired. Please log in again.");
+        currentUserId = id;
+        return socialService.getUser(id);
+    });
+}
+
+public ApiResponse<Void> forgetSession(String token) {
+    return run(() -> RememberToken.delete(token));
+}
+
+public ApiResponse<PostMedia> addPostMedia(int postId, String url, MediaType type) {
+    return call(() -> socialService.addMedia(requireLogin(), postId, url, type));
 }
 }

@@ -4,6 +4,7 @@
 /* ---------------- helpers ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
 const PAGE = 20;
+const TOKEN_KEY = 'nx_token';
 const lc = v => String(v == null ? '' : v).toLowerCase();
 
 function h(tag, props, ...kids) {
@@ -161,6 +162,8 @@ function showAuth() {
     } else r = await api('login', { usernameOrEmail: f.user.value.trim(), password: f.pass.value });
     submit.removeAttribute('disabled'); submit.classList.remove('loading');
     if (!r.ok) { err.textContent = r.error; shake(); return; }
+    const t = await api('issueRememberToken');
+    if (t.ok && t.data) { try { localStorage.setItem(TOKEN_KEY, t.data); } catch (e) { /* storage blocked */ } }
     document.querySelector('.auth-split').classList.add('leaving'); await new Promise(z => setTimeout(z, 420)); await startSession(r.data); location.hash = '#/home';
   }
   [f.user, f.name, f.email, f.pass, f.newPass].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
@@ -203,7 +206,12 @@ function applyTheme() {
   const dark = t === 'dark' || (t !== 'light');
   document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : (dark ? 'dark' : 'light');
 }
-async function logout() { await api('logout'); sessionStorage.removeItem('uid'); state.me = null; location.hash = '#/login'; showAuth(); }
+async function logout() {
+  let token = null;
+  try { token = localStorage.getItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+  if (token) await api('forgetSession', { token });
+  await api('logout'); sessionStorage.removeItem('uid'); state.me = null; location.hash = '#/login'; showAuth();
+}
 
 /* ---------------- shell ---------------- */
 const app = $('#app');
@@ -250,7 +258,7 @@ const routes = [
   [/^#\/home$/, viewHome], [/^#\/explore$/, () => viewExplore('')], [/^#\/tag\/(.+)$/, m => viewExplore('#' + decodeURIComponent(m[1]))],
   [/^#\/notifications$/, viewNotifications], [/^#\/messages(?:\/(\d+))?$/, m => viewMessages(m[1] ? +m[1] : null)],
   [/^#\/friends$/, viewFriends], [/^#\/groups$/, viewGroups], [/^#\/groups\/(\d+)$/, m => viewGroup(+m[1])], [/^#\/saved$/, viewSaved],
-  [/^#\/profile\/(\d+)$/, m => viewProfile(+m[1])], [/^#\/settings$/, viewSettings], [/^#\/moderation$/, viewModeration],
+  [/^#\/profile\/(\d+)$/, m => viewProfile(+m[1])], [/^#\/post\/(\d+)$/, m => viewPost(+m[1])], [/^#\/settings$/, viewSettings], [/^#\/moderation$/, viewModeration],
 ];
 async function route() {
   stopTimers();
@@ -389,7 +397,9 @@ function postCard(post, onRemove) {
   }
   function share() {
     const ta = h('textarea', { placeholder: 'Say something about this... (optional)', maxlength: 10000 });
-    openModal('Share to your profile', ta, close => [h('button', { class: 'btn', onclick: close }, 'Cancel'),
+    openModal('Share to your profile', ta, close => [
+      h('button', { class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(postLink(id)); toast('Link copied', 'ok'); } catch (e) { toast(postLink(id)); } } }, 'Copy link'),
+      h('button', { class: 'btn', onclick: close }, 'Cancel'),
       h('button', { class: 'btn primary', onclick: async () => { const s = await act(api('sharePost', { postId: id, content: ta.value }), 'Shared to your profile'); if (s) { sharedByMe = true; shareCount++; paint(); close(); } } }, 'Share now')]);
   }
 
@@ -436,7 +446,7 @@ async function reportDialog(kind, id) {
 }
 
 function pagedList(fetchPage, render, emptyEl) {
-  const box = h('div'), more = h('button', { class: 'btn block hidden', style: 'margin-top:12px' }, 'Load more');
+  const box = h('div', { class: 'plist' }), more = h('button', { class: 'btn block hidden', style: 'margin-top:12px' }, 'Load more');
   let p = 0, any = false;
   async function load() {
     const items = await fetchPage(p++);
@@ -450,46 +460,97 @@ function pagedList(fetchPage, render, emptyEl) {
 }
 const postsPager = (method, args) => pagedList(async p => { const r = await api(method, { ...args, page: p }); return r.ok ? r.data : []; }, post => postCard(post), empty('chat', 'No posts here yet.'));
 
-/* ---------------- home ---------------- */
-async function viewHome() {
-  const wrap = h('div');
-  const ta = h('textarea', { placeholder: "What's happening? Use #hashtags", maxlength: 10000 });
-  const vis = h('select', null, h('option', { value: '' }, 'Default'), h('option', { value: 'public' }, 'Public'), h('option', { value: 'friends' }, 'Friends'), h('option', { value: 'private' }, 'Only me'));
-  const feed = h('div', { class: 'stack' });
-  let files = []; const previews = h('div', { class: 'previews' });
+async function viewPost(id) {
+  const r = await api('getPost', { postId: id });
+  if (!r.ok) return empty('x', r.error);
+  return h('div', null, h('div', { class: 'page-title' }, h('button', { class: 'icon-btn', 'aria-label': 'Back', onclick: () => history.length > 1 ? history.back() : (location.hash = '#/home') }, icon('back')), 'Post'), postCard(r.data));
+}
+
+/* ---------------- composer (feed + own profile) ---------------- */
+function composerBox(onPosted, opts = {}) {
+  const MAX = 10000, MAX_FILES = 10;
+  let files = [], busy = false;
+  const ta = h('textarea', { placeholder: opts.placeholder || "What's happening? Use #hashtags", maxlength: MAX, rows: 1, 'aria-label': 'Write a post' });
+  const previews = h('div', { class: 'previews' });
   const picker = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, class: 'hidden' });
-  const drawPreviews = () => previews.replaceChildren(...files.map((f, i) => h('div', { class: 'preview' },
-    f.kind === 'video' ? h('video', { src: f.url, muted: true, preload: 'metadata' }) : h('img', { src: f.url, alt: '' }), f.kind === 'video' && h('span', { class: 'vtag' }, 'Video'),
-    h('button', { class: 'rm', title: 'Remove', 'aria-label': 'Remove', onclick: () => { URL.revokeObjectURL(f.url); files.splice(i, 1); drawPreviews(); } }, icon('x')))));
-  picker.onchange = () => {
-    for (const f of picker.files) {
+  const defVis = lc(state.settings && state.settings.postVisibility) || 'public';
+  const vis = h('select', { 'aria-label': 'Who can see this post' },
+    ...[['public', 'Public'], ['friends', 'Friends'], ['private', 'Only me']].map(([v, l]) => h('option', { value: v, selected: v === defVis }, l)));
+  const ring = h('span', { class: 'cmp-ring', 'aria-hidden': 'true' });
+  const count = h('span', { class: 'cmp-count' });
+  const btn = h('button', { class: 'btn primary', disabled: true, onclick: submit }, 'Post');
+
+  function sync() {
+    const n = ta.value.length;
+    ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 320) + 'px';
+    ring.style.setProperty('--p', Math.min(1, n / MAX).toFixed(3));
+    ring.style.visibility = n ? 'visible' : 'hidden';
+    ring.classList.toggle('warn', n > MAX * .9);
+    count.textContent = n > MAX * .9 ? String(MAX - n) : '';
+    btn.disabled = busy || !ta.value.trim();
+  }
+  function drawPreviews() {
+    previews.replaceChildren(...files.map((f, i) => h('div', { class: 'preview' },
+      f.kind === 'video' ? h('video', { src: f.url, muted: true, preload: 'metadata' }) : h('img', { src: f.url, alt: '' }),
+      f.kind === 'video' && h('span', { class: 'vtag' }, 'Video'),
+      h('button', { class: 'rm', title: 'Remove', 'aria-label': 'Remove', onclick: () => { URL.revokeObjectURL(f.url); files.splice(i, 1); drawPreviews(); } }, icon('x')))));
+  }
+  function addFiles(list) {
+    for (const f of list) {
       const kind = mediaKind(f);
       if (!kind) { toast(f.name + ': only images and videos are supported.', 'err'); continue; }
       if (f.size > UPLOAD_LIMITS[kind]) { toast(`${f.name} is too large (${UPLOAD_LIMITS[kind] >> 20} MB maximum).`, 'err'); continue; }
-      if (files.length >= 10) { toast('A post can have 10 files at most.', 'err'); break; }
+      if (files.length >= MAX_FILES) { toast('A post can have 10 files at most.', 'err'); break; }
       files.push({ file: f, kind, url: URL.createObjectURL(f) });
     }
-    picker.value = ''; drawPreviews();
-  };
-  const attach = h('button', { class: 'icon-btn', title: 'Add photos or videos', 'aria-label': 'Add photos or videos', onclick: () => picker.click() }, icon('image'));
-  const btn = h('button', { class: 'btn primary', onclick: async () => {
-    if (!ta.value.trim()) { toast('Write something to post.', 'err'); return; }
-    btn.setAttribute('disabled', '');
-    const p = await act(api('createPost', { content: ta.value, visibility: vis.value || null }));
-    if (!p) { btn.removeAttribute('disabled'); return; }
-    for (let i = 0; i < files.length; i++) {
-      btn.textContent = `Uploading ${i + 1} of ${files.length}`;
-      const up = await uploadFile(files[i].file);
-      if (!up.ok) { toast(up.error, 'err'); continue; }
-      const m = await api('addPostMedia', { postId: p.id, url: up.data.url, type: up.data.type });
-      if (!m.ok) toast(m.error, 'err');
-    }
-    files.forEach(f => URL.revokeObjectURL(f.url)); files = []; drawPreviews();
-    btn.textContent = 'Post'; btn.removeAttribute('disabled');
-    ta.value = ''; feed.prepend(postCard(p)); const e = $('.empty', feed); e && e.remove();
-  } }, 'Post');
-  wrap.append(h('div', { class: 'page-title' }, 'Home'), h('div', { class: 'composer' }, avatar(state.me, 42),
-    h('div', { class: 'grow' }, ta, previews, h('div', { class: 'row between bar' }, h('div', { class: 'row', style: 'gap:6px' }, attach, vis), btn), picker)), feed);
+    drawPreviews();
+  }
+  async function submit() {
+    const text = ta.value.trim();
+    if (!text || busy) return;
+    busy = true; btn.classList.add('loading'); btn.disabled = true;
+    try {
+      const ups = await Promise.all(files.map(f => uploadFile(f.file)));    // upload first, so a failed upload keeps your draft
+      const bad = ups.find(u => !u.ok);
+      if (bad) { toast(bad.error, 'err'); return; }
+      const p = await act(api('createPost', { content: text, visibility: vis.value }));
+      if (!p) return;
+      const media = [];
+      for (const u of ups) {
+        const m = await api('addPostMedia', { postId: p.id, url: u.data.url, type: u.data.type });
+        if (m.ok) media.push(m.data); else toast(m.error, 'err');
+      }
+      p.media = media;
+      files.forEach(f => URL.revokeObjectURL(f.url)); files = []; drawPreviews();
+      ta.value = '';
+      toast('Posted', 'ok');
+      onPosted && onPosted(p);
+    } finally { busy = false; btn.classList.remove('loading'); sync(); }
+  }
+
+  ta.addEventListener('input', sync);
+  ta.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') submit(); });
+  ta.addEventListener('paste', e => { const fs = [...(e.clipboardData ? e.clipboardData.files : [])].filter(f => mediaKind(f)); if (fs.length) { e.preventDefault(); addFiles(fs); } });
+  picker.onchange = () => { addFiles(picker.files); picker.value = ''; };
+
+  const root = h('div', { class: 'composer' }, avatar(state.me, 44),
+    h('div', { class: 'cmp-body' }, ta, previews,
+      h('div', { class: 'cmp-bar' },
+        h('button', { class: 'cmp-tool', title: 'Add photos or videos', onclick: () => picker.click() }, icon('image'), h('span', { class: 'lbl' }, 'Photo / Video')),
+        vis, h('span', { class: 'cmp-spacer' }), count, ring, btn), picker));
+  root.addEventListener('dragover', e => { e.preventDefault(); root.classList.add('drag'); });
+  root.addEventListener('dragleave', () => root.classList.remove('drag'));
+  root.addEventListener('drop', e => { e.preventDefault(); root.classList.remove('drag'); addFiles(e.dataTransfer.files); });
+  sync();
+  return root;
+}
+
+/* ---------------- home ---------------- */
+async function viewHome() {
+  const wrap = h('div');
+  const feed = h('div', { class: 'stack' });
+  wrap.append(h('div', { class: 'page-title' }, 'Home'),
+    composerBox(p => { const e = $('.empty', feed); e && e.remove(); feed.prepend(postCard(p)); }), feed);
   feed.append(spinner());
   // Backend has no "feed" endpoint: build it from me + friends + people I follow.
   const me = state.me.id;
@@ -606,7 +667,12 @@ async function viewProfile(id) {
   const moveInd = () => { const on = $('button.on', seg); if (on && on.offsetWidth) { ind.style.width = on.offsetWidth + 'px'; ind.style.transform = `translateX(${on.offsetLeft}px)`; } };
   async function show() {
     const t = tab; body.replaceChildren(spinner()); let el;
-    if (t === 'posts') el = postsPager('getUserPosts', { authorId: id });
+    if (t === 'posts') {
+      const pager = postsPager('getUserPosts', { authorId: id });
+      el = isMe ? h('div', null,
+        composerBox(p => { const box = $('.plist', pager); if (!box) return; const e = $('.empty', box); e && e.remove(); box.prepend(postCard(p)); },
+          { placeholder: 'Share something with your network...' }), pager) : pager;
+    }
     else if (!lists[t].length) el = empty('users', emptyText[t]);
     else { const us = await usersFromIds(lists[t]); if (t !== tab) return; el = h('div', { class: 'card' }, h('div', { class: 'list' }, us.map(x => userRow(x)))); }
     body.replaceChildren(el); body.classList.remove('swap'); void body.offsetWidth; body.classList.add('swap');
@@ -847,22 +913,18 @@ async function viewModeration() {
 }
 const postLink = id => `${location.origin}/#/post/${id}`;
 
-async function refreshStats(ids) {          // call after loading posts AND after like/unlike/comment/share
-  const stats = await api.getPostStats(ids);  // { "12": {likes, comments, shares, likedByMe, savedByMe} }
-  for (const id of ids) renderCounts(id, stats[id]);
-}
-
-async function sharePost(id) {
-  await api.sharePost(id);
-  const url = postLink(id);
-  if (navigator.share) { try { await navigator.share({ title: 'Nexora', url }); } catch (e) {} }
-  else { await navigator.clipboard.writeText(url); showToast('Link copied'); }
-  refreshStats([id]);
-}
-
 /* ---------------- boot ---------------- */
 (async function boot() {
   const uid = +sessionStorage.getItem('uid');
   if (uid) { const r = await api('getProfile', { userId: uid }); if (r.ok) await startSession(r.data); }
+  if (!state.me) {
+    let token = null;
+    try { token = localStorage.getItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+    if (token) {
+      const r = await api('resumeSession', { token });
+      if (r.ok && r.data) await startSession(r.data);
+      else { try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ } }
+    }
+  }
   if (!state.me) { location.hash = '#/login'; showAuth(); } else route();
 })();

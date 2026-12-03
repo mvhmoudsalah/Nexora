@@ -461,3 +461,22 @@ label.field > span { transition: color .2s; } label.field:focus-within > span { 
 .auth-split.leaving { animation: leave .42s cubic-bezier(.5,0,.8,.4) forwards; }
 @keyframes leave { to { opacity: 0; transform: scale(1.03); filter: blur(6px); } }
 @media (prefers-reduced-motion: reduce) { .logo.anim .n-edges { stroke-dashoffset: 0 !important; } .logo.anim .nd { opacity: 1 !important; } .pulse-dot { display: none; } }
+/* ---------- composer v2 ---------- */
+.composer { align-items: flex-start; transition: background .2s, box-shadow .2s; }
+.composer:focus-within { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.composer.drag { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.cmp-body { flex: 1; min-width: 0; }
+.composer textarea { width: 100%; resize: none; overflow: hidden; min-height: 52px; max-height: 320px; font-size: 20px; line-height: 1.4; }
+.cmp-bar { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 8px; }
+.cmp-tool { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-weight: 600; font-size: 14px; cursor: pointer; transition: background .15s; }
+.cmp-tool:hover { background: var(--accent-soft); }
+.cmp-tool .ic { width: 20px; height: 20px; }
+.cmp-spacer { flex: 1; }
+.cmp-count { font-size: 13px; color: var(--amber); font-variant-numeric: tabular-nums; }
+.cmp-ring { position: relative; width: 22px; height: 22px; border-radius: 50%; flex: none; visibility: hidden;
+  background: conic-gradient(var(--accent) calc(var(--p, 0) * 1turn), var(--line2) 0); }
+.cmp-ring::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--bg); }
+.cmp-ring.warn { background: conic-gradient(var(--amber) calc(var(--p, 0) * 1turn), var(--line2) 0); }
+.composer .btn.primary { height: 36px; padding: 0 22px; position: relative; }
+.composer .preview { width: 96px; height: 96px; }
+@media (max-width: 520px) { .cmp-tool .lbl { display: none; } }
