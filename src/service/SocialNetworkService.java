@@ -3,6 +3,7 @@ package service;
 import java.sql.SQLException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import database.DbUtil;
@@ -16,6 +17,7 @@ import model.content.Hashtag;
 import model.content.Like;
 import model.content.Post;
 import model.content.PostMedia;
+import model.content.PostStats;
 import model.content.SavedPost;
 import model.content.Share;
 
@@ -380,6 +382,16 @@ public class SocialNetworkService {
     public boolean deleteNotification(int notificationId, int userId) throws SQLException {
         return Notification.delete(notificationId, userId);
     }
+    public List<Post> getSharedPosts(int sharerId, int viewerId, int limit, int offset) throws SQLException {
+    if (sharerId != viewerId && BlockedUser.isBlockedEitherWay(sharerId, viewerId)) {
+        return new java.util.ArrayList<>();
+    }
+    return Post.findSharedBy(sharerId, viewerId, limit, offset);
+}
+
+public Map<Integer, PostStats> getPostStats(List<Integer> postIds, int viewerId) throws SQLException {
+    return Post.statsFor(postIds, viewerId);
+}
 
     // ================= helpers =================
 

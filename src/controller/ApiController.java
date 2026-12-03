@@ -2,6 +2,7 @@ package controller;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -10,17 +11,8 @@ import database.DuplicateEntryException;
 
 import graph.GraphAlgorithms.Recommendation;
 import graph.SocialGraph;
-
-import model.content.Comment;
-import model.content.Hashtag;
 import model.content.*;
-import model.content.Share;
-
 import model.enums.*;
-import model.enums.PostVisibility;
-import model.enums.ReportReason;
-import model.enums.ReportStatus;
-
 import model.group.Group;
 import model.group.GroupMember;
 
@@ -528,4 +520,17 @@ public ApiResponse<Boolean> deleteMedia(int mediaId) {
     private interface VoidWork {
         void run() throws SQLException;
     }
+    public ApiResponse<List<Post>> getSharedPosts(int userId, int page) {
+    return call(() -> socialService.getSharedPosts(userId, requireLogin(), PAGE_SIZE, offset(page)));
+}
+
+public ApiResponse<Map<Integer, PostStats>> getPostStats(List<Integer> postIds) {
+    return call(() -> {
+        int me = requireLogin();
+        if (postIds == null || postIds.isEmpty() || postIds.size() > 100) {
+            throw new IllegalArgumentException("Send 1 to 100 post ids.");
+        }
+        return socialService.getPostStats(postIds, me);
+    });
+}
 }

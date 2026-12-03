@@ -845,6 +845,20 @@ async function viewModeration() {
   draw();
   return h('div', null, h('div', { class: 'page-title' }, 'Moderation'), seg, body);
 }
+const postLink = id => `${location.origin}/#/post/${id}`;
+
+async function refreshStats(ids) {          // call after loading posts AND after like/unlike/comment/share
+  const stats = await api.getPostStats(ids);  // { "12": {likes, comments, shares, likedByMe, savedByMe} }
+  for (const id of ids) renderCounts(id, stats[id]);
+}
+
+async function sharePost(id) {
+  await api.sharePost(id);
+  const url = postLink(id);
+  if (navigator.share) { try { await navigator.share({ title: 'Nexora', url }); } catch (e) {} }
+  else { await navigator.clipboard.writeText(url); showToast('Link copied'); }
+  refreshStats([id]);
+}
 
 /* ---------------- boot ---------------- */
 (async function boot() {

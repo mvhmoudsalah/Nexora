@@ -6,10 +6,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import com.mysql.cj.x.protobuf.MysqlxCrud.Collection;
 
 import database.ConnectDB;
 import database.Sql;
@@ -321,6 +324,52 @@ public class Post {
         }
         return posts;
     }
+    /** Totals for many posts with ONE query. Only posts the viewer may see are returned. */
+public static Map<Integer, PostStats> statsFor(java.util.Collection<Integer> postIds, int viewerId) throws SQLException {
+    Map<Integer, PostStats> result = new HashMap<>();
+    if (postIds == null || postIds.isEmpty()) {
+        return result;
+    }
+    String in = String.join(",", Collections.nCopies(postIds.size(), "?"));
+    String sql = "SELECT p.id, "
+            + "(SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id), "
+            + "(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id), "
+            + "(SELECT COUNT(*) FROM shares s WHERE s.post_id = p.id), "
+            + "EXISTS (SELECT 1 FROM likes l2 WHERE l2.post_id = p.id AND l2.user_id = ?), "
+            + "EXISTS (SELECT 1 FROM saved_posts sp WHERE sp.post_id = p.id AND sp.user_id = ?) "
+            + "FROM posts p WHERE p.id IN (" + in + ") AND " + VISIBLE_TO_VIEWER;
+    try (Connection c = ConnectDB.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+        int i = 1;
+        ps.setInt(i++, viewerId);
+        ps.setInt(i++, viewerId);
+        for (int id : postIds) {
+            ps.setInt(i++, id);
+        }
+        bindViewer(ps, i, viewerId);
+        try (ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                result.put(rs.getInt(1), new PostStats(rs.getInt(2), rs.getInt(3), rs.getInt(4),
+                        rs.getBoolean(5), rs.getBoolean(6)));
+            }
+        }
+    }
+    return result;
+}
+
+/** Posts this user shared, newest share first, only those the viewer may see. */
+public static List<Post> findSharedBy(int sharerId, int viewerId, int limit, int offset) throws SQLException {
+    String sql = SELECT_POST
+            + "JOIN (SELECT post_id, MAX(created_at) AS shared_at FROM shares WHERE user_id = ? GROUP BY post_id) sh "
+            + "ON sh.post_id = p.id WHERE " + VISIBLE_TO_VIEWER
+            + " ORDER BY sh.shared_at DESC, p.id DESC LIMIT ? OFFSET ?";
+    try (Connection c = ConnectDB.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+        ps.setInt(1, sharerId);
+        int i = bindViewer(ps, 2, viewerId);
+        ps.setInt(i++, Sql.limit(limit));
+        ps.setInt(i, Math.max(0, offset));
+        return readPosts(c, ps);
+    }
+}
 
     // ================= Getters =================
     public int getId() { return id; }
