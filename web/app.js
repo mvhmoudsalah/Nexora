@@ -48,13 +48,29 @@ const ICONS = {
 };
 function icon(name, filled) { return h('span', { class: 'ic' + (filled ? ' filled' : ''), html: `<svg viewBox="0 0 24 24">${ICONS[name] || ''}</svg>` }); }
 
+/* Backend sends ISO dates without a timezone ("2026-12-05T10:00:00"). Those are UTC: without the "Z" the browser
+   reads them as LOCAL time, so in Egypt (UTC+2) every new post looked "2h" old. */
+function parseDate(d) {
+  if (d instanceof Date) return d;
+  if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(d) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(d)) d = d.replace(' ', 'T') + 'Z';
+  return new Date(d);
+}
+function fullDate(d) {
+  const x = parseDate(d); if (isNaN(x)) return '';
+  const opt = { month: 'short', day: 'numeric' }; if (x.getFullYear() !== new Date().getFullYear()) opt.year = 'numeric';
+  return x.toLocaleDateString(undefined, opt) + ' at ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
 function timeAgo(d) {
-  const s = (Date.now() - new Date(d).getTime()) / 1000;
+  const s = (Date.now() - parseDate(d).getTime()) / 1000;
   if (!isFinite(s)) return '';
   if (s < 60) return 'now'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h';
   if (s < 604800) return Math.floor(s / 86400) + 'd';
-  return new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return parseDate(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
+/* A post with only photos/videos has no text. The backend rejects empty content, so we store an invisible character. */
+const NO_TEXT = '\u200B';
+const visibleText = t => (t || '').replace(/\u200B/g, '');
+const IMG_TAG = /\[img:((?:https?:)?\/[^\]\s]+)\]/;   // a photo inside a comment
 
 function toast(msg, type) {
   const t = h('div', { class: 'toast ' + (type || '') }, msg);
@@ -352,7 +368,7 @@ function postCard(post, onRemove) {
   const mine = post.authorId === state.me.id;
   const card = h('article', { class: 'post' });
   const main = h('div', { class: 'post-main' }), head = h('div', { class: 'post-head' }), av = h('div');
-  const body = h('div', { class: 'post-body' }, linkify(post.content));
+  const body = h('div', { class: 'post-body', hidden: !visibleText(post.content) }, linkify(visibleText(post.content)));
   const likeBtn = h('button', { class: 'act', onclick: toggleLike });
   const cmtBtn = h('button', { class: 'act', onclick: toggleComments });
   const saveBtn = h('button', { class: 'act', onclick: toggleSave });
@@ -379,38 +395,85 @@ function postCard(post, onRemove) {
   }
   async function toggleComments() {
     if (commentsBox) { commentsBox.remove(); commentsBox = null; return; }
-    commentsBox = h('div', { class: 'comments' }, spinner()); main.append(commentsBox);
-    const list = h('div'); const input = h('input', { type: 'text', placeholder: 'Write a comment...' });
-    const send = async () => {
-      const v = input.value.trim(); if (!v) return;
-      const c = await act(api('addComment', { postId: id, content: v })); if (!c) return;
-      input.value = ''; commentCount++; paint(); list.append(await commentRow(c));
+    const box = commentsBox = h('div', { class: 'comments' }, spinner()); main.append(box);
+    const list = h('div'), input = h('input', { type: 'text', placeholder: 'Write a comment...' });
+    const picker = h('input', { type: 'file', accept: 'image/*', class: 'hidden' });
+    const preview = h('div', { class: 'c-prev', hidden: true });
+    const sendBtn = h('button', { class: 'btn primary sm', onclick: send }, 'Send');
+    let pic = null, sending = false;
+    const drawPic = () => {
+      preview.replaceChildren(...(pic ? [h('div', { class: 'c-thumb' }, h('img', { src: pic.url, alt: '' }),
+        h('button', { class: 'rm', type: 'button', title: 'Remove photo', 'aria-label': 'Remove photo', onclick: () => { URL.revokeObjectURL(pic.url); pic = null; drawPic(); } }, icon('x')))] : []));
+      preview.hidden = !pic;
     };
+    const setPic = f => {
+      if (!f) return;
+      if (mediaKind(f) !== 'image') return toast('Only photos can be added to a comment.', 'err');
+      if (f.size > UPLOAD_LIMITS.image) return toast(`${f.name} is too large (${UPLOAD_LIMITS.image >> 20} MB maximum).`, 'err');
+      if (pic) URL.revokeObjectURL(pic.url);
+      pic = { file: f, url: URL.createObjectURL(f) }; drawPic();
+    };
+    async function send() {
+      const v = input.value.trim(); if ((!v && !pic) || sending) return;
+      sending = true; sendBtn.disabled = true;
+      try {
+        let content = v;
+        if (pic) {
+          const up = await uploadFile(pic.file);
+          if (!up.ok) { toast(up.error, 'err'); return; }
+          content = (v ? v + '\n' : '') + `[img:${up.data.url}]`;
+        }
+        const c = await act(api('addComment', { postId: id, content })); if (!c) return;
+        input.value = ''; if (pic) { URL.revokeObjectURL(pic.url); pic = null; drawPic(); }
+        commentCount++; paint(); list.append(await commentRow(c));
+      } finally { sending = false; sendBtn.disabled = false; }
+    }
     input.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+    input.addEventListener('paste', e => { const f = [...(e.clipboardData ? e.clipboardData.files : [])].find(x => mediaKind(x) === 'image'); if (f) { e.preventDefault(); setPic(f); } });
+    picker.onchange = () => { setPic(picker.files[0]); picker.value = ''; };
+    box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('drag'); });
+    box.addEventListener('dragleave', e => { if (!box.contains(e.relatedTarget)) box.classList.remove('drag'); });
+    box.addEventListener('drop', e => { e.preventDefault(); box.classList.remove('drag'); setPic(e.dataTransfer.files[0]); });
     const rows = await api('getComments', { postId: id, page: 0 });
     for (const c of rows.ok ? rows.data : []) list.append(await commentRow(c));
-    commentsBox.replaceChildren(list, h('div', { class: 'row', style: 'margin-top:8px' }, input, h('button', { class: 'btn primary sm', onclick: send }, 'Send')));
+    box.replaceChildren(list, h('div', { class: 'c-compose' },
+      h('div', { class: 'row', style: 'margin-top:8px' }, input,
+        h('button', { class: 'icon-btn', type: 'button', title: 'Add a photo (or drag one here)', 'aria-label': 'Add a photo', onclick: () => picker.click() }, icon('image')), sendBtn),
+      preview, picker));
   }
   async function commentRow(c) {
     const u = await getUser(c.authorId);
-    const row = h('div', { class: 'comment' }, avatar(u, 30), h('div', { class: 'grow' }, h('div', { class: 'bubble-c' }, h('div', null, userName(u), h('span', { class: 'muted tiny' }, '  ' + timeAgo(c.createdAt))), h('div', { style: 'white-space:pre-wrap;word-wrap:break-word' }, c.content))),
+    const raw = c.content || '', pm = raw.match(IMG_TAG), text = raw.replace(IMG_TAG, '').trim();
+    const row = h('div', { class: 'comment' }, avatar(u, 30), h('div', { class: 'grow' },
+      h('div', { class: 'bubble-c' }, h('div', null, userName(u)), text && h('div', { style: 'white-space:pre-wrap;word-wrap:break-word' }, text)),
+      pm && h('button', { class: 'c-img', type: 'button', 'aria-label': 'View photo', onclick: () => lightbox([{ mediaUrl: pm[1] }], 0) }, h('img', { src: mediaSrc(pm[1]), alt: '', loading: 'lazy' })),
+      h('div', { class: 'c-meta', title: fullDate(c.createdAt) }, timeAgo(c.createdAt) + ' · ' + fullDate(c.createdAt))),
       (c.authorId === state.me.id || mine) && h('button', { class: 'icon-btn', title: 'Delete', onclick: async () => { if (await act(api('deleteComment', { commentId: c.id }))) { row.remove(); commentCount = Math.max(0, commentCount - 1); paint(); } } }, icon('trash')));
     return row;
   }
   function share() {
     const ta = h('textarea', { placeholder: 'Say something about this... (optional)', maxlength: 10000 });
-    openModal('Share to your profile', ta, close => [
+    const who = h('div', { class: 'sh-who' }, avatar(state.me, 40), h('div', null, h('b', null, nameOf(state.me)), h('div', { class: 'muted tiny' }, 'Share to your profile')));
+    const snippet = visibleText(post.content);
+    const info = h('div', { class: 'sh-info' }, h('b', null, ''), snippet && h('div', { class: 'sh-text' }, snippet.length > 160 ? snippet.slice(0, 160) + '…' : snippet));
+    const prevBox = h('div', { class: 'sh-preview' }, info);
+    getUser(post.authorId).then(u => { info.firstChild.textContent = nameOf(u); });
+    (post.media ? Promise.resolve({ ok: true, data: post.media }) : api('getPostMedia', { postId: id })).then(r => {
+      const m = r.ok && r.data.find(x => lc(x.mediaType) === 'image'); if (m) prevBox.prepend(h('img', { class: 'sh-thumb', src: mediaSrc(m.mediaUrl), alt: '' }));
+    });
+    openModal('Share post', h('div', { class: 'col' }, who, ta, prevBox), close => [
       h('button', { class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(postLink(id)); toast('Link copied', 'ok'); } catch (e) { toast(postLink(id)); } } }, 'Copy link'),
+      navigator.share && h('button', { class: 'btn', onclick: () => navigator.share({ title: 'Nexora', text: snippet.slice(0, 100), url: postLink(id) }).catch(() => {}) }, 'More…'),
       h('button', { class: 'btn', onclick: close }, 'Cancel'),
-      h('button', { class: 'btn primary', onclick: async () => { const s = await act(api('sharePost', { postId: id, content: ta.value }), 'Shared to your profile'); if (s) { sharedByMe = true; shareCount++; paint(); close(); } } }, 'Share now')]);
+      h('button', { class: 'btn primary', onclick: async () => { const r = await act(api('sharePost', { postId: id, content: ta.value }), 'Shared to your profile'); if (r) { sharedByMe = true; shareCount++; paint(); close(); } } }, 'Share now')]);
   }
 
   const menuItems = mine ? [
     ['Edit', 'edit', editPost], ['Change visibility', 'globe', changeVis], ['Delete', 'trash', del, true]]
     : [['Report post', 'flag', () => reportDialog('post', id), true]];
   async function editPost() {
-    const ta = h('textarea', null, post.content);
-    openModal('Edit post', ta, close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: async () => { const p = await act(api('editPost', { postId: id, content: ta.value })); if (p) { post.content = p.content; body.replaceChildren(...linkify(p.content)); close(); } } }, 'Save')]);
+    const ta = h('textarea', null, visibleText(post.content));
+    openModal('Edit post', ta, close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: async () => { const p = await act(api('editPost', { postId: id, content: ta.value.trim() || NO_TEXT })); if (p) { post.content = p.content; body.hidden = !visibleText(p.content); body.replaceChildren(...linkify(visibleText(p.content))); close(); } } }, 'Save')]);
   }
   function changeVis() {
     const sel = h('select', null, ...['public', 'friends', 'private'].map(v => h('option', { value: v, selected: lc(post.visibility) === v }, v[0].toUpperCase() + v.slice(1))));
@@ -501,7 +564,8 @@ async function viewPost(id) {
 function composerBox(onPosted, opts = {}) {
   const MAX = 10000, MAX_FILES = 10;
   let files = [], busy = false;
-  const ta = h('textarea', { placeholder: opts.placeholder || "What's happening? Use #hashtags", maxlength: MAX, rows: 1, 'aria-label': 'Write a post' });
+  const basePh = opts.placeholder || "What's happening? Use #hashtags";
+  const ta = h('textarea', { placeholder: basePh, maxlength: MAX, rows: 1, 'aria-label': 'Write a post' });
   const previews = h('div', { class: 'previews' });
   const picker = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, class: 'hidden' });
   const defVis = lc(state.settings && state.settings.postVisibility) || 'public';
@@ -518,13 +582,15 @@ function composerBox(onPosted, opts = {}) {
     ring.style.visibility = n ? 'visible' : 'hidden';
     ring.classList.toggle('warn', n > MAX * .9);
     count.textContent = n > MAX * .9 ? String(MAX - n) : '';
-    btn.disabled = busy || !ta.value.trim();
+    btn.disabled = busy || (!ta.value.trim() && !files.length);   // a caption is optional when photos/videos are attached
+    ta.placeholder = files.length ? 'Add a caption (optional)...' : basePh;
   }
   function drawPreviews() {
     previews.replaceChildren(...files.map((f, i) => h('div', { class: 'preview' },
       f.kind === 'video' ? h('video', { src: f.url, muted: true, preload: 'metadata' }) : h('img', { src: f.url, alt: '' }),
       f.kind === 'video' && h('span', { class: 'vtag' }, 'Video'),
       h('button', { class: 'rm', title: 'Remove', 'aria-label': 'Remove', onclick: () => { URL.revokeObjectURL(f.url); files.splice(i, 1); drawPreviews(); } }, icon('x')))));
+    sync();
   }
   function addFiles(list) {
     for (const f of list) {
@@ -538,13 +604,13 @@ function composerBox(onPosted, opts = {}) {
   }
   async function submit() {
     const text = ta.value.trim();
-    if (!text || busy) return;
+    if ((!text && !files.length) || busy) return;
     busy = true; btn.classList.add('loading'); btn.disabled = true;
     try {
       const ups = await Promise.all(files.map(f => uploadFile(f.file)));    // upload first, so a failed upload keeps your draft
       const bad = ups.find(u => !u.ok);
       if (bad) { toast(bad.error, 'err'); return; }
-      const p = await act(api('createPost', { content: text, visibility: vis.value }));
+      const p = await act(api('createPost', { content: text || NO_TEXT, visibility: vis.value }));
       if (!p) return;
       const media = [];
       for (const u of ups) {
@@ -590,7 +656,7 @@ async function viewHome() {
   const batches = await Promise.all(ids.map(i => api('getUserPosts', { authorId: i, page: 0 })));
   const seen = new Set(), posts = [];
   batches.forEach(b => (b.ok ? b.data : []).forEach(p => { const k = p.shareId ? 's' + p.shareId : 'p' + p.id; if (!seen.has(k)) { seen.add(k); posts.push(p); } }));
-  posts.sort((a, b) => new Date(b.sortAt || b.createdAt) - new Date(a.sortAt || a.createdAt));
+  posts.sort((a, b) => parseDate(b.sortAt || b.createdAt) - parseDate(a.sortAt || a.createdAt));
   const sug = await suggestedPosts(new Set(ids));
   feed.replaceChildren(
     ...posts.slice(0, 50).map(p => postCard(p)),
@@ -620,7 +686,7 @@ async function suggestedPosts(skip) {
   userRes.forEach(r => take(r.ok ? r.data.slice(0, 3) : []));
   const seen = new Set();
   return found.filter(p => !seen.has(p.id) && seen.add(p.id))
-    .sort((x, y) => new Date(y.createdAt) - new Date(x.createdAt)).slice(0, 30)
+    .sort((x, y) => parseDate(y.createdAt) - parseDate(x.createdAt)).slice(0, 30)
     .map(p => ({ ...p, suggested: true, requested: requested.has(p.authorId) }));
 }
 
@@ -865,7 +931,7 @@ async function viewMessages(openId) {
       let last = null;
       for (const m of [...loaded].reverse()) { const mine = m.senderId === state.me.id;
         if (c.groupId && !mine && last !== m.senderId) { const u = await getUser(m.senderId); body.append(h('div', { class: 'msg-meta' }, nameOf(u))); }
-        last = m.senderId; body.append(h('div', { class: 'msg' + (mine ? ' me' : ''), title: new Date(m.createdAt).toLocaleString() }, m.content)); }
+        last = m.senderId; body.append(h('div', { class: 'msg' + (mine ? ' me' : ''), title: parseDate(m.createdAt).toLocaleString() }, m.content)); }
       if (!loaded.length) body.append(empty('chat', 'Say hello!'));
       if (stick || older === 0) body.scrollTop = body.scrollHeight;
     }
