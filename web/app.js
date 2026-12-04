@@ -435,6 +435,19 @@ function postCard(post, onRemove) {
   main.append(head, body, mediaBox, h('div', { class: 'post-actions' }, likeBtn, cmtBtn, shareBtn, saveBtn));
   card.append(av, main);
   paint();
+  // Some list endpoints return posts without the counters: load the real numbers so they always show.
+  if (post.likeCount === undefined || post.commentCount === undefined) {
+    api('getPost', { postId: id }).then(async r => {
+      const d = r.ok && r.data ? r.data : {};
+      if (d.likeCount !== undefined) likeCount = d.likeCount;
+      if (d.shareCount !== undefined) shareCount = d.shareCount;
+      sharedByMe = !!d.sharedByMe || sharedByMe;
+      if (d.likedByMe) state.liked.add(id); if (d.savedByMe) state.saved.add(id);
+      if (d.commentCount !== undefined) commentCount = d.commentCount;
+      else { const c = await api('getComments', { postId: id, page: 0 }); if (c.ok) commentCount = c.data.length; }
+      paint();
+    });
+  }
   return card;
 }
 
