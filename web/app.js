@@ -102,13 +102,14 @@ const spinner = () => h('div', { class: 'spinner' });
 const empty = (ic, text) => h('div', { class: 'empty' }, icon(ic), h('div', null, text));
 
 /* ---------------- state & user cache ---------------- */
-const state = { me: null, settings: null, liked: new Set(), saved: new Set(), timers: [], badges: { notif: 0, msg: 0 } };
+const state = { friendIds: new Set(), me: null, settings: null, liked: new Set(), saved: new Set(), timers: [], badges: { notif: 0, msg: 0 } };
 const userCache = new Map();
 function getUser(id) {
   if (!userCache.has(id)) userCache.set(id, api('getProfile', { userId: id }).then(r => r.ok ? r.data : { id, username: 'user' + id, displayName: null }));
   return userCache.get(id);
 }
-const nameOf = u => u.displayName || u.username;
+const clean = v => (v == null || /^(null|undefined)$/i.test(String(v).trim())) ? '' : v;   // backend sometimes sends the TEXT "null"
+const nameOf = u => clean(u.displayName) || u.username;
 const AV_COLORS = [['#5B93FF', '#3A5FD9'], ['#2FBF8F', '#1E8F7A'], ['#F0A64A', '#D9732B'], ['#EE6A8B', '#C23E6B'], ['#9B7BEA', '#6A4FC4'], ['#3DB8D9', '#2B7FB3'], ['#E8806A', '#C4503F'], ['#7C8CF0', '#4F5BC9']];
 function avatar(u, size = 40) {
   const [c1, c2] = AV_COLORS[u.id % AV_COLORS.length];
@@ -465,7 +466,8 @@ function postCard(post, onRemove) {
       h('button', { class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(postLink(id)); toast('Link copied', 'ok'); } catch (e) { toast(postLink(id)); } } }, 'Copy link'),
       navigator.share && h('button', { class: 'btn', onclick: () => navigator.share({ title: 'Nexora', text: snippet.slice(0, 100), url: postLink(id) }).catch(() => {}) }, 'More…'),
       h('button', { class: 'btn', onclick: close }, 'Cancel'),
-      h('button', { class: 'btn primary', onclick: async () => { const r = await act(api('sharePost', { postId: id, content: ta.value }), 'Shared to your profile'); if (r) { sharedByMe = true; shareCount++; paint(); close(); } } }, 'Share now')]);
+      h('button', { class: 'btn primary', onclick: async () => { const r = await act(api('sharePost', { postId: id, content: ta.value }), 'Shared to your profile'); if (r) { sharedByMe = true; shareCount++; paint(); close();
+        document.dispatchEvent(new CustomEvent('nx:shared', { detail: { ...post, media: undefined, shareId: r.id, sharedBy: state.me.id, shareContent: ta.value.trim(), sharedAt: r.createdAt || new Date().toISOString(), sortAt: r.createdAt || new Date().toISOString() } })); } } }, 'Share now')]);
   }
 
   const menuItems = mine ? [
@@ -490,12 +492,13 @@ function postCard(post, onRemove) {
   };
 
   let addBtn = null;
-  if (post.suggested && !mine) {
+  if (post.suggested && !mine && !state.friendIds.has(Number(post.authorId))) {   // friends: no button at all
     let state_ = post.requested ? 'sent' : 'none';
     addBtn = h('button', { class: 'btn sm primary add-friend' });
     const paintAdd = () => {
       addBtn.className = 'btn sm add-friend' + (state_ === 'none' ? ' primary' : '');
-      addBtn.replaceChildren(icon(state_ === 'friend' ? 'check' : 'plus'), { none: 'Add friend', sent: 'Requested', friend: 'Friends' }[state_]);
+      if (state_ === 'friend') { state.friendIds.add(Number(post.authorId)); addBtn.remove(); return; }
+      addBtn.replaceChildren(icon('plus'), { none: 'Add friend', sent: 'Requested' }[state_] || 'Add friend');
       addBtn.disabled = state_ !== 'none';
     };
     addBtn.onclick = async e => {
@@ -649,10 +652,13 @@ async function viewHome() {
   wrap.append(h('div', { class: 'page-title' }, 'Home'),
     composerBox(p => { const e = $('.empty', feed); e && e.remove(); feed.prepend(postCard(p)); }), feed);
   feed.append(spinner());
+  const onShared = e => { if (!wrap.isConnected) return document.removeEventListener('nx:shared', onShared); const em = $('.empty', feed); em && em.remove(); const old = $('.spinner', feed); if (!old) feed.prepend(postCard(e.detail)); };
+  document.addEventListener('nx:shared', onShared);
   // Backend has no "feed" endpoint: build it from me + friends + people I follow.
   const me = state.me.id;
   const [fr, fo] = await Promise.all([api('getFriends', { userId: me }), api('getFollowing', { userId: me })]);
-  const ids = [...new Set([me, ...(fr.ok ? fr.data : []), ...(fo.ok ? fo.data : [])])].slice(0, 30);
+  state.friendIds = new Set((fr.ok ? fr.data : []).map(Number));
+  const ids = [...new Set([me, ...(fr.ok ? fr.data : []), ...(fo.ok ? fo.data : [])].map(Number))].slice(0, 30);
   const batches = await Promise.all(ids.map(i => api('getUserPosts', { authorId: i, page: 0 })));
   const seen = new Set(), posts = [];
   batches.forEach(b => (b.ok ? b.data : []).forEach(p => { const k = p.shareId ? 's' + p.shareId : 'p' + p.id; if (!seen.has(k)) { seen.add(k); posts.push(p); } }));
@@ -673,13 +679,13 @@ async function suggestedPosts(skip) {
   const [tr, rec, sent] = await Promise.all([api('getTrendingHashtags'), api('getRecommendations'), api('getSentRequests', { page: 0 })]);
   const requested = new Set((sent.ok ? sent.data : []).map(r => r.toId));
   const found = [];
-  const take = list => list.forEach(p => { if (!p.sharedBy && p.authorId !== me && !skip.has(p.authorId)) found.push(p); });
+  const take = list => list.forEach(p => { if (!p.sharedBy && p.authorId !== me && !skip.has(Number(p.authorId)) && !state.friendIds.has(Number(p.authorId))) found.push(p); });
   const tagRes = await Promise.all((tr.ok ? tr.data : []).slice(0, 6).map(t => api('searchByHashtag', { tag: t.tag, page: 0 })));
   tagRes.forEach(r => take(r.ok ? r.data : []));
-  let people = [...new Set((rec.ok ? rec.data : []).map(r => r.userId))].filter(i => !skip.has(i)).slice(0, 8);
+  let people = [...new Set((rec.ok ? rec.data : []).map(r => r.userId))].filter(i => !skip.has(Number(i)) && !state.friendIds.has(Number(i))).slice(0, 8);
   if (new Set(found.map(p => p.authorId)).size + people.length < 6) {
     const byName = await Promise.all(['a', 'e', 'm', 's', 'o', 'n', 'h', 'k'].map(l => api('searchUsers', { prefix: l })));
-    byName.forEach(r => (r.ok ? r.data : []).forEach(u => { if (u.id !== me && !skip.has(u.id) && !people.includes(u.id)) people.push(u.id); }));
+    byName.forEach(r => (r.ok ? r.data : []).forEach(u => { if (u.id !== me && !skip.has(Number(u.id)) && !state.friendIds.has(Number(u.id)) && !people.includes(u.id)) people.push(u.id); }));
     people = people.slice(0, 14);
   }
   const userRes = await Promise.all(people.map(i => api('getUserPosts', { authorId: i, page: 0 })));
@@ -728,7 +734,7 @@ async function viewProfile(id) {
     h('div', { class: 'row between', style: 'align-items:flex-end' }, h('div', { class: 'av-pop' }, avatar(u, 104)), actions),
     h('div', { class: 'who' }, h('h2', null, nameOf(u)), ...badges),
     h('div', { class: 'meta muted' }, '@' + u.username, joined && h('span', null, ' · Joined ' + joined)),
-    u.bio && h('p', { class: 'bio' }, u.bio));
+    clean(u.bio) && h('p', { class: 'bio' }, clean(u.bio)));
 
   let connection = null;
   if (isMe) {
@@ -795,6 +801,7 @@ async function viewProfile(id) {
     const t = tab; body.replaceChildren(spinner()); let el;
     if (t === 'posts') {
       const pager = postsPager('getUserPosts', { authorId: id });
+      if (isMe) { const onShared = e => { const box = $('.plist', pager); if (!pager.isConnected) return document.removeEventListener('nx:shared', onShared); if (!box) return; const em = $('.empty', box); em && em.remove(); box.prepend(postCard(e.detail)); }; document.addEventListener('nx:shared', onShared); }
       el = isMe ? h('div', null,
         composerBox(p => { const box = $('.plist', pager); if (!box) return; const e = $('.empty', box); e && e.remove(); box.prepend(postCard(p)); },
           { placeholder: 'Share something with your network...' }), pager) : pager;
@@ -810,7 +817,7 @@ async function viewProfile(id) {
 }
 
 function editProfileDialog(u) {
-  const f = { username: h('input', { type: 'text', value: u.username }), displayName: h('input', { type: 'text', value: u.displayName || '', maxlength: 60 }), bio: h('textarea', null, u.bio || '') };
+  const f = { username: h('input', { type: 'text', value: u.username }), displayName: h('input', { type: 'text', value: clean(u.displayName), maxlength: 60 }), bio: h('textarea', null, clean(u.bio)) };
   const field = (l, el) => h('label', { class: 'field' }, h('span', null, l), el);
   let newFile = null, removed = false, shown = u.avatarUrl;
   const avBox = h('div'), picker = h('input', { type: 'file', accept: 'image/*', class: 'hidden' });
