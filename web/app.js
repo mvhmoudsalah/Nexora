@@ -199,7 +199,7 @@ async function startSession(user) {
   const s = await api('getSettings'); state.settings = s.ok ? s.data : null; applyTheme();
   state.liked.clear(); state.saved.clear();
 }
-const PALETTES = [['aurora', 'Aurora', '#7262F4', '#4C7BF6'], ['lagoon', 'Lagoon', '#1E7EA0', '#2B9CC4'], ['ocean', 'Ocean', '#2CC8EC', '#3F95FF'], ['emerald', 'Emerald', '#34D399', '#1CBFB5'], ['sunset', 'Sunset', '#F25A80', '#F2843F']];
+const PALETTES = [['twitter', 'Twitter', '#1D9BF0', '#1A8CD8'], ['aurora', 'Aurora', '#7262F4', '#4C7BF6'], ['lagoon', 'Lagoon', '#1E7EA0', '#2B9CC4'], ['ocean', 'Ocean', '#2CC8EC', '#3F95FF'], ['emerald', 'Emerald', '#34D399', '#1CBFB5'], ['sunset', 'Sunset', '#F25A80', '#F2843F']];
 function setPalette(p) { document.documentElement.dataset.palette = p; try { localStorage.setItem('palette', p); } catch (e) { /* storage blocked */ } }
 function applyTheme() {
   const t = lc(state.settings && state.settings.theme);
@@ -881,7 +881,7 @@ async function viewSettings() {
   function deleteDialog() { const p = h('input', { type: 'password', placeholder: 'Confirm with your password' });
     openModal('Delete account', h('div', { class: 'col' }, h('p', { class: 'muted', style: 'margin:0' }, 'This permanently removes your posts, comments, messages and connections.'), p), close => [h('button', { class: 'btn', onclick: close }, 'Cancel'),
       h('button', { class: 'btn danger', onclick: async () => { if (await act(api('deleteAccount', { password: p.value }), 'Account deleted')) { close(); state.me = null; showAuth(); } } }, 'Delete forever')]); }
-  const cur = document.documentElement.dataset.palette || 'aurora';
+  const cur = document.documentElement.dataset.palette || 'twitter';
   const pal = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Color palette'), h('div', { class: 'palettes' }, PALETTES.map(([k, l, a, b]) =>
     h('button', { class: 'palette' + (k === cur ? ' on' : ''), onclick: e => { setPalette(k); [...e.currentTarget.parentNode.children].forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); } },
       h('div', { class: 'sw', style: `background:linear-gradient(135deg,${a},${b})` }), h('b', null, l)))));
