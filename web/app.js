@@ -356,7 +356,7 @@ function sharedCard(post, onRemove) {
     av.replaceWith(h('a', { href: '#/profile/' + u.id }, avatar(u, 42)));
     head.replaceChildren(userName(u), h('span', { class: 'handle' }, 'shared a post'), h('span', { class: 'time' }, '· ' + timeAgo(post.sharedAt)), wrap);
   });
-  main.append(head, post.shareContent && h('div', { class: 'post-body' }, linkify(post.shareContent)), inner);
+  main.append(head, ...(post.shareContent ? [h('div', { class: 'post-body' }, linkify(post.shareContent))] : []), inner);
   card.append(av, main);
   return card;
 }
@@ -512,7 +512,7 @@ function postCard(post, onRemove) {
     const vis = lc(post.visibility);
     av.replaceWith(h('a', { href: '#/profile/' + u.id }, avatar(u, 42)));
     head.replaceChildren(userName(u), h('span', { class: 'handle' }, '@' + u.username), h('span', { class: 'time' }, '· ' + timeAgo(post.createdAt)),
-      ...(vis && vis !== 'public' ? [h('span', { class: 'vis', title: vis, html: `<span class="ic" style="width:14px;height:14px"><svg viewBox="0 0 24 24">${ICONS[VIS_ICON[vis]] || ''}</svg></span>` })] : []), addBtn, wrap);
+      ...(vis && vis !== 'public' ? [h('span', { class: 'vis', title: vis, html: `<span class="ic" style="width:14px;height:14px"><svg viewBox="0 0 24 24">${ICONS[VIS_ICON[vis]] || ''}</svg></span>` })] : []), ...(addBtn ? [addBtn] : []), wrap);
   });
   const mediaBox = h('div');
   (post.media ? Promise.resolve({ ok: true, data: post.media }) : api('getPostMedia', { postId: id })).then(r => { if (r.ok && r.data.length) mediaBox.replaceWith(mediaGrid(r.data)); });
