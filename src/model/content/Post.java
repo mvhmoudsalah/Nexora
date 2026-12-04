@@ -11,8 +11,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.mysql.cj.x.protobuf.MysqlxCrud.Collection;
+import java.util.function.IntConsumer;
+import java.util.function.ObjIntConsumer;
 
 import database.ConnectDB;
 import database.Sql;
@@ -25,6 +25,7 @@ public class Post {
     public static final int MAX_LENGTH = 10_000;
     private static final int DEFAULT_PAGE = 50;
     private static final int VIEWER_PARAMS = 5;
+    private static final int NO_VIEWER = -1;
 
     private final int id;
     private final int authorId;
@@ -33,6 +34,15 @@ public class Post {
     private final Date createdAt;
     private Date updatedAt;
     private final List<String> hashtags = new ArrayList<>();
+
+    // Counters for the feed. Filled by readPosts() with a few batch queries (no N+1), so every post in the
+    // JSON carries: likeCount, commentCount, shareCount, likedByMe, savedByMe, sharedByMe.
+    private int likeCount;
+    private int commentCount;
+    private int shareCount;
+    private boolean likedByMe;
+    private boolean savedByMe;
+    private boolean sharedByMe;
 
     public Post(int id, int authorId, String content, PostVisibility visibility,
                 Date createdAt, Date updatedAt) {
@@ -87,7 +97,7 @@ public class Post {
              PreparedStatement ps = c.prepareStatement(SELECT_POST + "WHERE p.id = ? AND " + VISIBLE_TO_VIEWER)) {
             ps.setInt(1, postId);
             bindViewer(ps, 2, viewerId);
-            List<Post> list = readPosts(c, ps);
+            List<Post> list = readPosts(c, ps, viewerId);
             return list.isEmpty() ? null : list.get(0);
         }
     }
@@ -100,10 +110,6 @@ public class Post {
         }
         return p;
     }
-
-    public int getLikeCount() throws SQLException { return Like.countByPost(id); }
-
-    public int getCommentCount() throws SQLException { return Comment.countByPost(id); }
 
     /** Only the author can delete. Comments, likes, etc. go with it (ON DELETE CASCADE). */
     public boolean delete(int requesterId) throws SQLException {
@@ -170,7 +176,7 @@ public class Post {
             int i = bindViewer(ps, 2, viewerId);
             ps.setInt(i++, Sql.limit(limit));
             ps.setInt(i, Math.max(0, offset));
-            return readPosts(c, ps);
+            return readPosts(c, ps, viewerId);
         }
     }
 
@@ -190,7 +196,7 @@ public class Post {
             int i = bindViewer(ps, 2, viewerId);
             ps.setInt(i++, Sql.limit(limit));
             ps.setInt(i, Math.max(0, offset));
-            return readPosts(c, ps);
+            return readPosts(c, ps, viewerId);
         }
     }
 
@@ -205,7 +211,7 @@ public class Post {
             int i = bindViewer(ps, 2, userId);
             ps.setInt(i++, Sql.limit(limit));
             ps.setInt(i, Math.max(0, offset));
-            return readPosts(c, ps);
+            return readPosts(c, ps, userId);
         }
     }
 
@@ -284,13 +290,13 @@ public class Post {
     private static Post findById(Connection c, int id) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(SELECT_POST + "WHERE p.id = ?")) {
             ps.setInt(1, id);
-            List<Post> list = readPosts(c, ps);
+            List<Post> list = readPosts(c, ps, NO_VIEWER);
             return list.isEmpty() ? null : list.get(0);
         }
     }
 
     /** Reads posts, then loads ALL their hashtags with one extra query (no N+1). */
-    private static List<Post> readPosts(Connection c, PreparedStatement ps) throws SQLException {
+    private static List<Post> readPosts(Connection c, PreparedStatement ps, int viewerId) throws SQLException {
         List<Post> posts = new ArrayList<>();
         try (ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
@@ -322,8 +328,59 @@ public class Post {
                 }
             }
         }
+        loadCounters(c, posts, viewerId);
         return posts;
     }
+
+    /** Counts + "did I like / save / share it" for a whole page of posts: 6 small queries. */
+    private static void loadCounters(Connection c, List<Post> posts, int viewerId) throws SQLException {
+        Map<Integer, Post> byId = new HashMap<>();
+        for (Post p : posts) {
+            byId.put(p.id, p);
+        }
+        counts(c, "likes", posts, (pid, n) -> byId.get(pid).likeCount = n);
+        counts(c, "comments", posts, (pid, n) -> byId.get(pid).commentCount = n);
+        counts(c, "shares", posts, (pid, n) -> byId.get(pid).shareCount = n);
+        if (viewerId != NO_VIEWER) {
+            flags(c, "likes", viewerId, posts, pid -> byId.get(pid).likedByMe = true);
+            flags(c, "saved_posts", viewerId, posts, pid -> byId.get(pid).savedByMe = true);
+            flags(c, "shares", viewerId, posts, pid -> byId.get(pid).sharedByMe = true);
+        }
+    }
+
+    private static void counts(Connection c, String table, List<Post> posts, ObjIntConsumer<Integer> sink) throws SQLException {
+        String in = String.join(",", Collections.nCopies(posts.size(), "?"));
+        String sql = "SELECT post_id, COUNT(*) FROM " + table + " WHERE post_id IN (" + in + ") GROUP BY post_id";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            int i = 1;
+            for (Post p : posts) {
+                ps.setInt(i++, p.id);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    sink.accept(rs.getInt(1), rs.getInt(2));
+                }
+            }
+        }
+    }
+
+    private static void flags(Connection c, String table, int viewerId, List<Post> posts, IntConsumer sink) throws SQLException {
+        String in = String.join(",", Collections.nCopies(posts.size(), "?"));
+        String sql = "SELECT DISTINCT post_id FROM " + table + " WHERE user_id = ? AND post_id IN (" + in + ")";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            int i = 1;
+            ps.setInt(i++, viewerId);
+            for (Post p : posts) {
+                ps.setInt(i++, p.id);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    sink.accept(rs.getInt(1));
+                }
+            }
+        }
+    }
+
     /** Totals for many posts with ONE query. Only posts the viewer may see are returned. */
 public static Map<Integer, PostStats> statsFor(java.util.Collection<Integer> postIds, int viewerId) throws SQLException {
     Map<Integer, PostStats> result = new HashMap<>();
@@ -367,7 +424,7 @@ public static List<Post> findSharedBy(int sharerId, int viewerId, int limit, int
         int i = bindViewer(ps, 2, viewerId);
         ps.setInt(i++, Sql.limit(limit));
         ps.setInt(i, Math.max(0, offset));
-        return readPosts(c, ps);
+        return readPosts(c, ps, viewerId);
     }
 }
 
@@ -379,4 +436,10 @@ public static List<Post> findSharedBy(int sharerId, int viewerId, int limit, int
     public Date getCreatedAt() { return createdAt; }
     public Date getUpdatedAt() { return updatedAt; }
     public List<String> getHashtags() { return new ArrayList<>(hashtags); }
+    public int getLikeCount() { return likeCount; }
+    public int getCommentCount() { return commentCount; }
+    public int getShareCount() { return shareCount; }
+    public boolean isLikedByMe() { return likedByMe; }
+    public boolean isSavedByMe() { return savedByMe; }
+    public boolean isSharedByMe() { return sharedByMe; }
 }

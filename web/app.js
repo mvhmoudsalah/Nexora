@@ -201,10 +201,12 @@ async function startSession(user) {
 }
 const PALETTES = [['twitter', 'Twitter', '#1D9BF0', '#1A8CD8'], ['aurora', 'Aurora', '#7262F4', '#4C7BF6'], ['lagoon', 'Lagoon', '#1E7EA0', '#2B9CC4'], ['ocean', 'Ocean', '#2CC8EC', '#3F95FF'], ['emerald', 'Emerald', '#34D399', '#1CBFB5'], ['sunset', 'Sunset', '#F25A80', '#F2843F']];
 function setPalette(p) { document.documentElement.dataset.palette = p; try { localStorage.setItem('palette', p); } catch (e) { /* storage blocked */ } }
+/* Theme is a front-end-only preference: kept in this browser (localStorage), never sent to the server. */
+function getTheme() { try { return localStorage.getItem('theme') || 'dark'; } catch (e) { return 'dark'; } }
+function setTheme(t) { try { localStorage.setItem('theme', t); } catch (e) { /* storage blocked */ } applyTheme(); }
 function applyTheme() {
-  const t = lc(state.settings && state.settings.theme);
-  const dark = t === 'dark' || (t !== 'light');
-  document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : (dark ? 'dark' : 'light');
+  const t = getTheme();
+  document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : (t === 'light' ? 'light' : 'dark');
 }
 async function logout() {
   let token = null;
@@ -424,11 +426,27 @@ function postCard(post, onRemove) {
     wrap.append(m); setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true }));
   };
 
+  let addBtn = null;
+  if (post.suggested && !mine) {
+    let state_ = post.requested ? 'sent' : 'none';
+    addBtn = h('button', { class: 'btn sm primary add-friend' });
+    const paintAdd = () => {
+      addBtn.className = 'btn sm add-friend' + (state_ === 'none' ? ' primary' : '');
+      addBtn.replaceChildren(icon(state_ === 'friend' ? 'check' : 'plus'), { none: 'Add friend', sent: 'Requested', friend: 'Friends' }[state_]);
+      addBtn.disabled = state_ !== 'none';
+    };
+    addBtn.onclick = async e => {
+      e.stopPropagation();
+      const d = await act(api('addFriend', { friendId: post.authorId }), 'Friend request sent');
+      if (d) { state_ = d.status && lc(d.status) === 'accepted' ? 'friend' : 'sent'; paintAdd(); }
+    };
+    paintAdd();
+  }
   getUser(post.authorId).then(u => {
     const vis = lc(post.visibility);
     av.replaceWith(h('a', { href: '#/profile/' + u.id }, avatar(u, 42)));
     head.replaceChildren(userName(u), h('span', { class: 'handle' }, '@' + u.username), h('span', { class: 'time' }, '· ' + timeAgo(post.createdAt)),
-      ...(vis && vis !== 'public' ? [h('span', { class: 'vis', title: vis, html: `<span class="ic" style="width:14px;height:14px"><svg viewBox="0 0 24 24">${ICONS[VIS_ICON[vis]] || ''}</svg></span>` })] : []), wrap);
+      ...(vis && vis !== 'public' ? [h('span', { class: 'vis', title: vis, html: `<span class="ic" style="width:14px;height:14px"><svg viewBox="0 0 24 24">${ICONS[VIS_ICON[vis]] || ''}</svg></span>` })] : []), addBtn, wrap);
   });
   const mediaBox = h('div');
   (post.media ? Promise.resolve({ ok: true, data: post.media }) : api('getPostMedia', { postId: id })).then(r => { if (r.ok && r.data.length) mediaBox.replaceWith(mediaGrid(r.data)); });
@@ -573,8 +591,37 @@ async function viewHome() {
   const seen = new Set(), posts = [];
   batches.forEach(b => (b.ok ? b.data : []).forEach(p => { const k = p.shareId ? 's' + p.shareId : 'p' + p.id; if (!seen.has(k)) { seen.add(k); posts.push(p); } }));
   posts.sort((a, b) => new Date(b.sortAt || b.createdAt) - new Date(a.sortAt || a.createdAt));
-  feed.replaceChildren(...(posts.length ? posts.slice(0, 50).map(p => postCard(p)) : [empty('home', 'Your feed is empty. Add friends or follow people to see their posts.')]));
+  const sug = await suggestedPosts(new Set(ids));
+  feed.replaceChildren(
+    ...posts.slice(0, 50).map(p => postCard(p)),
+    ...(!posts.length && !sug.length ? [empty('home', 'Your feed is empty. Add friends or follow people to see their posts.')] : []),
+    ...(sug.length ? [h('div', { class: 'section-title suggest-title' }, 'Suggested for you'), ...sug.map(p => postCard(p))] : []));
   return wrap;
+}
+
+/* Public posts from people you are not connected to yet, each with an "Add friend" button.
+   Sources (the backend has no discover endpoint): trending hashtags, friends-of-friends, and, for a brand-new
+   network, people found by name. Everything is limited to what the viewer is allowed to see. */
+async function suggestedPosts(skip) {
+  const me = state.me.id;
+  const [tr, rec, sent] = await Promise.all([api('getTrendingHashtags'), api('getRecommendations'), api('getSentRequests', { page: 0 })]);
+  const requested = new Set((sent.ok ? sent.data : []).map(r => r.toId));
+  const found = [];
+  const take = list => list.forEach(p => { if (!p.sharedBy && p.authorId !== me && !skip.has(p.authorId)) found.push(p); });
+  const tagRes = await Promise.all((tr.ok ? tr.data : []).slice(0, 6).map(t => api('searchByHashtag', { tag: t.tag, page: 0 })));
+  tagRes.forEach(r => take(r.ok ? r.data : []));
+  let people = [...new Set((rec.ok ? rec.data : []).map(r => r.userId))].filter(i => !skip.has(i)).slice(0, 8);
+  if (new Set(found.map(p => p.authorId)).size + people.length < 6) {
+    const byName = await Promise.all(['a', 'e', 'm', 's', 'o', 'n', 'h', 'k'].map(l => api('searchUsers', { prefix: l })));
+    byName.forEach(r => (r.ok ? r.data : []).forEach(u => { if (u.id !== me && !skip.has(u.id) && !people.includes(u.id)) people.push(u.id); }));
+    people = people.slice(0, 14);
+  }
+  const userRes = await Promise.all(people.map(i => api('getUserPosts', { authorId: i, page: 0 })));
+  userRes.forEach(r => take(r.ok ? r.data.slice(0, 3) : []));
+  const seen = new Set();
+  return found.filter(p => !seen.has(p.id) && seen.add(p.id))
+    .sort((x, y) => new Date(y.createdAt) - new Date(x.createdAt)).slice(0, 30)
+    .map(p => ({ ...p, suggested: true, requested: requested.has(p.authorId) }));
 }
 
 /* ---------------- explore ---------------- */
@@ -882,7 +929,7 @@ async function viewSettings() {
   const privacy = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Privacy & preferences'), h('div', { class: 'list' },
     sw('Private account', 'Only friends can follow you', 'isPrivate'), sel('Default post visibility', 'postVisibility', [['public', 'Public'], ['friends', 'Friends'], ['private', 'Only me']]),
     sel('Who can message me', 'whoCanMessage', [['everyone', 'Everyone'], ['friends', 'Friends'], ['nobody', 'Nobody']]), sw('Notifications', null, 'notifyEnabled'),
-    sel('Theme', 'theme', [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']]), h('div', { class: 'list-item' }, h('div', { class: 'grow' }, 'Language code'), lang)),
+    h('div', { class: 'list-item' }, h('div', { class: 'grow' }, 'Language code'), lang)),
     h('div', { style: 'margin-top:14px' }, h('button', { class: 'btn primary', onclick: async () => { const d = await act(api('updateSettings', { settings: { ...s, userId: me.id } }), 'Settings saved'); if (d) { state.settings = d; applyTheme(); } } }, 'Save settings')));
   const oldP = h('input', { type: 'password', placeholder: 'Current password' }), newP = h('input', { type: 'password', placeholder: 'New password (min 8)' });
   const pass = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Password'), h('div', { class: 'col' }, oldP, newP,
@@ -895,7 +942,10 @@ async function viewSettings() {
     openModal('Delete account', h('div', { class: 'col' }, h('p', { class: 'muted', style: 'margin:0' }, 'This permanently removes your posts, comments, messages and connections.'), p), close => [h('button', { class: 'btn', onclick: close }, 'Cancel'),
       h('button', { class: 'btn danger', onclick: async () => { if (await act(api('deleteAccount', { password: p.value }), 'Account deleted')) { close(); state.me = null; showAuth(); } } }, 'Delete forever')]); }
   const cur = document.documentElement.dataset.palette || 'twitter';
-  const pal = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Color palette'), h('div', { class: 'palettes' }, PALETTES.map(([k, l, a, b]) =>
+  const themeSel = h('select', { style: 'width:auto' }, ...[['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([v, l]) => h('option', { value: v, selected: getTheme() === v }, l)));
+  themeSel.onchange = () => setTheme(themeSel.value);
+  const themeRow = h('div', { class: 'list-item', style: 'padding-top:0;margin-bottom:12px' }, h('div', { class: 'grow' }, h('div', null, 'Theme'), h('div', { class: 'muted small' }, 'Saved on this device only')), themeSel);
+  const pal = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Appearance'), themeRow, h('div', { class: 'palettes' }, PALETTES.map(([k, l, a, b]) =>
     h('button', { class: 'palette' + (k === cur ? ' on' : ''), onclick: e => { setPalette(k); [...e.currentTarget.parentNode.children].forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); } },
       h('div', { class: 'sw', style: `background:linear-gradient(135deg,${a},${b})` }), h('b', null, l)))));
   return h('div', { class: 'stack' }, h('div', { class: 'page-title' }, 'Settings'),

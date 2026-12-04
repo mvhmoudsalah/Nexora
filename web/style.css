@@ -724,3 +724,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
   .tab.active .ic { stroke-width: 2.3; }
   .post-actions { max-width: none; }
 }
+
+
+/* ---------- suggested posts: Add friend button ---------- */
+.post-head .add-friend { margin-left: auto; flex: none; height: 30px; }
+.post-head .add-friend + .menu-wrap { margin-left: 4px; }
+.post-head .add-friend[disabled] { opacity: .65; }
+.suggest-title { margin: 0 calc(var(--pad) * -1); padding: 16px var(--pad) 12px; font-size: 20px; font-weight: 800; border-top: 8px solid var(--surface); }
