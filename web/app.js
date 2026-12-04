@@ -7,6 +7,19 @@ const PAGE = 20;
 const TOKEN_KEY = 'nx_token';
 const lc = v => String(v == null ? '' : v).toLowerCase();
 
+/* Any click handler that is async locks its button until it finishes, so a double click can never run it twice. */
+function lockClick(el, fn) {
+  return function (e) {
+    if (el.dataset.busy) return;
+    const r = fn.call(this, e);
+    if (r && typeof r.then === 'function') {
+      el.dataset.busy = '1'; el.classList.add('busy');
+      const done = () => { delete el.dataset.busy; el.classList.remove('busy'); };
+      Promise.resolve(r).then(done, done);
+    }
+    return r;
+  };
+}
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -15,6 +28,7 @@ function h(tag, props, ...kids) {
     else if (k === 'html') el.innerHTML = v;
     else if (k === 'value') el.value = v;
     else if (k === 'checked') el.checked = !!v;
+    else if (k === 'onclick') el.addEventListener('click', lockClick(el, v));
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v === true ? '' : v);
   }
@@ -70,6 +84,9 @@ function timeAgo(d) {
 /* A post with only photos/videos has no text. The backend rejects empty content, so we store an invisible character. */
 const NO_TEXT = '\u200B';
 const visibleText = t => (t || '').replace(/\u200B/g, '');
+const SHARE_TAG = /\n?\[share:(\d+)\]/;           // a post that shares another post: its own likes/comments
+const HIDDEN_SHARE = '[nx:hidden-share]';          // old-style share record kept only for counters/notifications
+const postText = c => visibleText(c).replace(SHARE_TAG, '').trim();
 const IMG_TAG = /\[img:((?:https?:)?\/[^\]\s]+)\]/;   // a photo inside a comment
 
 function toast(msg, type) {
@@ -362,14 +379,16 @@ function sharedCard(post, onRemove) {
 }
 
 function postCard(post, onRemove) {
+  if (post.sharedBy && post.shareContent === HIDDEN_SHARE) return h('div', { class: 'hidden' });
   if (post.sharedBy) return sharedCard(post, onRemove);
+  const refM = (post.content || '').match(SHARE_TAG), refId = refM ? +refM[1] : null;
   const id = post.id;
   if (post.likedByMe) state.liked.add(id); if (post.savedByMe) state.saved.add(id);
   let likeCount = post.likeCount || 0, commentCount = post.commentCount || 0, shareCount = post.shareCount || 0, sharedByMe = !!post.sharedByMe;
   const mine = post.authorId === state.me.id;
   const card = h('article', { class: 'post' });
   const main = h('div', { class: 'post-main' }), head = h('div', { class: 'post-head' }), av = h('div');
-  const body = h('div', { class: 'post-body', hidden: !visibleText(post.content) }, linkify(visibleText(post.content)));
+  const body = h('div', { class: 'post-body', hidden: !postText(post.content) }, linkify(postText(post.content)));
   const likeBtn = h('button', { class: 'act', onclick: toggleLike });
   const cmtBtn = h('button', { class: 'act', onclick: toggleComments });
   const saveBtn = h('button', { class: 'act', onclick: toggleSave });
@@ -455,7 +474,7 @@ function postCard(post, onRemove) {
   function share() {
     const ta = h('textarea', { placeholder: 'Say something about this... (optional)', maxlength: 10000 });
     const who = h('div', { class: 'sh-who' }, avatar(state.me, 40), h('div', null, h('b', null, nameOf(state.me)), h('div', { class: 'muted tiny' }, 'Share to your profile')));
-    const snippet = visibleText(post.content);
+    const snippet = postText(post.content);
     const info = h('div', { class: 'sh-info' }, h('b', null, ''), snippet && h('div', { class: 'sh-text' }, snippet.length > 160 ? snippet.slice(0, 160) + '…' : snippet));
     const prevBox = h('div', { class: 'sh-preview' }, info);
     getUser(post.authorId).then(u => { info.firstChild.textContent = nameOf(u); });
@@ -466,16 +485,23 @@ function postCard(post, onRemove) {
       h('button', { class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(postLink(id)); toast('Link copied', 'ok'); } catch (e) { toast(postLink(id)); } } }, 'Copy link'),
       navigator.share && h('button', { class: 'btn', onclick: () => navigator.share({ title: 'Nexora', text: snippet.slice(0, 100), url: postLink(id) }).catch(() => {}) }, 'More…'),
       h('button', { class: 'btn', onclick: close }, 'Cancel'),
-      h('button', { class: 'btn primary', onclick: async () => { const r = await act(api('sharePost', { postId: id, content: ta.value }), 'Shared to your profile'); if (r) { sharedByMe = true; shareCount++; paint(); close();
-        document.dispatchEvent(new CustomEvent('nx:shared', { detail: { ...post, media: undefined, shareId: r.id, sharedBy: state.me.id, shareContent: ta.value.trim(), sharedAt: r.createdAt || new Date().toISOString(), sortAt: r.createdAt || new Date().toISOString() } })); } } }, 'Share now')]);
+      h('button', { class: 'btn primary', onclick: async () => {
+        const target = refId || id, cap = ta.value.trim();
+        // the share is a NEW post of mine (own likes, comments and shares), pointing at the original
+        const np = await act(api('createPost', { content: (cap ? cap + '\n' : '') + `[share:${target}]`, visibility: 'public' }), 'Shared to your profile');
+        if (!np) return;
+        api('sharePost', { postId: target, content: HIDDEN_SHARE });   // only bumps the original's share counter + notifies its author
+        sharedByMe = true; shareCount++; paint(); close();
+        document.dispatchEvent(new CustomEvent('nx:shared', { detail: np }));
+      } }, 'Share now')]);
   }
 
   const menuItems = mine ? [
     ['Edit', 'edit', editPost], ['Change visibility', 'globe', changeVis], ['Delete', 'trash', del, true]]
     : [['Report post', 'flag', () => reportDialog('post', id), true]];
   async function editPost() {
-    const ta = h('textarea', null, visibleText(post.content));
-    openModal('Edit post', ta, close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: async () => { const p = await act(api('editPost', { postId: id, content: ta.value.trim() || NO_TEXT })); if (p) { post.content = p.content; body.hidden = !visibleText(p.content); body.replaceChildren(...linkify(visibleText(p.content))); close(); } } }, 'Save')]);
+    const ta = h('textarea', null, postText(post.content));
+    openModal('Edit post', ta, close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: async () => { const p = await act(api('editPost', { postId: id, content: (ta.value.trim() + (refId ? `\n[share:${refId}]` : '')).trim() || NO_TEXT })); if (p) { post.content = p.content; body.hidden = !postText(p.content); body.replaceChildren(...linkify(postText(p.content))); close(); } } }, 'Save')]);
   }
   function changeVis() {
     const sel = h('select', null, ...['public', 'friends', 'private'].map(v => h('option', { value: v, selected: lc(post.visibility) === v }, v[0].toUpperCase() + v.slice(1))));
@@ -506,17 +532,23 @@ function postCard(post, onRemove) {
       const d = await act(api('addFriend', { friendId: post.authorId }), 'Friend request sent');
       if (d) { state_ = d.status && lc(d.status) === 'accepted' ? 'friend' : 'sent'; paintAdd(); }
     };
+    addBtn.onclick = lockClick(addBtn, addBtn.onclick);
     paintAdd();
   }
   getUser(post.authorId).then(u => {
     const vis = lc(post.visibility);
     av.replaceWith(h('a', { href: '#/profile/' + u.id }, avatar(u, 42)));
-    head.replaceChildren(userName(u), h('span', { class: 'handle' }, '@' + u.username), h('span', { class: 'time' }, '· ' + timeAgo(post.createdAt)),
+    head.replaceChildren(userName(u), h('span', { class: 'handle' }, refId ? 'shared a post' : '@' + u.username), h('span', { class: 'time' }, '· ' + timeAgo(post.createdAt)),
       ...(vis && vis !== 'public' ? [h('span', { class: 'vis', title: vis, html: `<span class="ic" style="width:14px;height:14px"><svg viewBox="0 0 24 24">${ICONS[VIS_ICON[vis]] || ''}</svg></span>` })] : []), ...(addBtn ? [addBtn] : []), wrap);
   });
   const mediaBox = h('div');
   (post.media ? Promise.resolve({ ok: true, data: post.media }) : api('getPostMedia', { postId: id })).then(r => { if (r.ok && r.data.length) mediaBox.replaceWith(mediaGrid(r.data)); });
-  main.append(head, body, mediaBox, h('div', { class: 'post-actions' }, likeBtn, cmtBtn, shareBtn, saveBtn));
+  const embedBox = refId ? h('div', { class: 'share-embed-slot' }, h('div', { class: 'muted small' }, 'Loading shared post...')) : null;
+  if (refId) api('getPost', { postId: refId }).then(r => {
+    if (!r.ok) return embedBox.replaceChildren(h('div', { class: 'muted small' }, 'This shared post is no longer available.'));
+    const inner = postCard({ ...r.data, sharedBy: null }); inner.classList.add('embedded', 'share-embed'); embedBox.replaceChildren(inner);
+  });
+  main.append(head, body, ...(embedBox ? [embedBox] : []), mediaBox, h('div', { class: 'post-actions' }, likeBtn, cmtBtn, shareBtn, saveBtn));
   card.append(av, main);
   paint();
   // Some list endpoints return posts without the counters: load the real numbers so they always show.
@@ -767,6 +799,7 @@ async function viewProfile(id) {
       const m = h('div', { class: 'menu' }, h('button', { onclick: () => { m.remove(); reportDialog('user', id); } }, icon('flag'), 'Report user'),
         h('button', { class: 'red', onclick: async () => { m.remove(); if (await confirmDialog('Blocking removes any friendship and follows, and you will no longer see each other.', 'Block')) { if (await act(api('blockUser', { targetId: id }), 'User blocked')) location.hash = '#/home'; } } }, icon('block'), 'Block user'));
       mw.append(m); setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true })); };
+    friendBtn.onclick = lockClick(friendBtn, friendBtn.onclick); followBtn.onclick = lockClick(followBtn, followBtn.onclick);
     actions.append(friendBtn, followBtn, msg, mw); paint();
 
     // graph insight: shortest path + mutual friends

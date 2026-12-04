@@ -746,3 +746,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .sh-preview { display: flex; gap: 10px; margin-top: 12px; padding: 10px; border: 1px solid var(--line2); border-radius: 14px; background: var(--raised); }
 .sh-thumb { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; flex: none; }
 .sh-info { min-width: 0; } .sh-text { color: var(--text2); font-size: 14px; margin-top: 2px; word-break: break-word; }
+
+.busy { pointer-events: none; opacity: .55; }
+
+.share-embed .post-actions { display: none; }
+.share-embed-slot { margin-top: 4px; }
