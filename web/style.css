@@ -751,3 +751,28 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 
 .share-embed .post-actions { display: none; }
 .share-embed-slot { margin-top: 4px; }
+
+/* ---- mobile fix: the 1100px rule above was overriding the 1-column phone layout, squeezing the feed into 80px ---- */
+@media (max-width: 760px) {
+  .shell { grid-template-columns: minmax(0, 1fr); max-width: 100%; }
+  .side { display: none; }
+  .main { width: 100%; border: 0; }
+}
+
+.post.embedded .post-actions { display: none; }
+
+/* ---- visibility picker ---- */
+.vpick { position: relative; display: inline-block; }
+.vp-trig { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line2); background: transparent; color: var(--accent); font-weight: 700; font-size: 13px; cursor: pointer; }
+.vp-trig .ic { width: 16px; height: 16px; }
+.vp-caret { width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); margin-left: 2px; }
+.vpick.open .vp-trig, .vp-trig:hover { background: var(--accent-soft); }
+.vp-menu { display: none; position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; min-width: 260px; max-width: calc(100vw - 32px); padding: 6px; background: var(--surface); border: 1px solid var(--line2); border-radius: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.45); }
+.vpick.open .vp-menu { display: block; animation: pagein .15s ease backwards; }
+.vp-opt { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; background: none; text-align: left; cursor: pointer; color: var(--text); }
+.vp-opt:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.vp-opt .ic { width: 20px; height: 20px; flex: none; color: var(--text2); }
+.vp-opt b { display: block; font-size: 14px; } .vp-opt small { display: block; color: var(--text3); font-size: 12px; margin-top: 1px; }
+.vp-opt.on { background: var(--accent-soft); } .vp-opt.on .ic:last-child { color: var(--accent); }
+.vpick.inline { display: block; } .vpick.inline .vp-trig { display: none; }
+.vpick.inline .vp-menu { display: block; position: static; box-shadow: none; border: 0; padding: 0; min-width: 0; max-width: none; background: none; }

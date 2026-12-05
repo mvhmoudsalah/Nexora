@@ -119,7 +119,7 @@ const spinner = () => h('div', { class: 'spinner' });
 const empty = (ic, text) => h('div', { class: 'empty' }, icon(ic), h('div', null, text));
 
 /* ---------------- state & user cache ---------------- */
-const state = { friendIds: new Set(), me: null, settings: null, liked: new Set(), saved: new Set(), timers: [], badges: { notif: 0, msg: 0 } };
+const state = { friendIds: new Set(), sentTo: new Set(), me: null, settings: null, liked: new Set(), saved: new Set(), timers: [], badges: { notif: 0, msg: 0 } };
 const userCache = new Map();
 function getUser(id) {
   if (!userCache.has(id)) userCache.set(id, api('getProfile', { userId: id }).then(r => r.ok ? r.data : { id, username: 'user' + id, displayName: null }));
@@ -320,10 +320,11 @@ async function loadRail() {
   const sug = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'People you may know'));
   const list = h('div', { class: 'list' });
   const rs = rec.ok ? rec.data.slice(0, 4) : [];
+  await loadSent();
   const users = await usersFromIds(rs.map(r => r.userId));
   users.forEach((u, i) => list.append(h('div', { class: 'list-item' }, h('a', { href: '#/profile/' + u.id }, avatar(u, 36)),
     h('div', { class: 'grow' }, userName(u), h('div', { class: 'muted tiny' }, `${rs[i].mutualCount} mutual friend${rs[i].mutualCount > 1 ? 's' : ''}`)),
-    h('button', { class: 'btn sm', onclick: async e => { if (await act(api('addFriend', { friendId: u.id }), 'Request sent')) e.target.closest('button').setAttribute('disabled', ''); } }, 'Add'))));
+    addFriendBtn(u, 'btn sm'))));
   sug.append(rs.length ? list : h('span', { class: 'muted small' }, 'Add friends to get suggestions.'));
   railEl.replaceChildren(trend, sug);
 }
@@ -333,6 +334,27 @@ function linkify(text) {
   return text.split(/(#[\p{L}\p{N}\p{M}_]+)/gu).map(part => part.startsWith('#') && part.length > 1 ? h('a', { href: '#/tag/' + encodeURIComponent(part.slice(1)) }, part) : part);
 }
 const VIS_ICON = { public: 'globe', friends: 'users', private: 'lock' };
+/* custom "who can see this" picker (replaces the ugly native <select>); read the choice with .value */
+const VIS_OPTS = [['public', 'Public', 'Anyone can see this post', 'globe'], ['friends', 'Friends', 'Only your friends', 'users'], ['private', 'Only me', 'Only you can see this post', 'lock']];
+function visPicker(initial, inline) {
+  let value = VIS_OPTS.some(o => o[0] === initial) ? initial : 'public';
+  const root = h('div', { class: 'vpick' + (inline ? ' inline' : '') });
+  const trig = h('button', { type: 'button', class: 'vp-trig', 'aria-haspopup': 'listbox', 'aria-label': 'Who can see this post' });
+  const menu = h('div', { class: 'vp-menu', role: 'listbox' });
+  const onDoc = e => { if (!root.contains(e.target)) close(); };
+  function close() { root.classList.remove('open'); document.removeEventListener('click', onDoc); }
+  function paint() {
+    const cur = VIS_OPTS.find(o => o[0] === value);
+    trig.replaceChildren(icon(cur[3]), h('span', null, cur[1]), h('i', { class: 'vp-caret' }));
+    menu.replaceChildren(...VIS_OPTS.map(o => h('button', { type: 'button', role: 'option', class: 'vp-opt' + (o[0] === value ? ' on' : ''), 'aria-selected': String(o[0] === value),
+      onclick: e => { e.stopPropagation(); value = o[0]; paint(); close(); } },
+      icon(o[3]), h('div', { class: 'grow' }, h('b', null, o[1]), h('small', null, o[2])), o[0] === value ? icon('check') : null)));
+  }
+  trig.onclick = e => { e.stopPropagation(); if (root.classList.contains('open')) return close(); root.classList.add('open'); setTimeout(() => document.addEventListener('click', onDoc)); };
+  root.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  Object.defineProperty(root, 'value', { get: () => value });
+  paint(); root.append(trig, menu); return root;
+}
 
 function lightbox(images, start) {
   let i = start;
@@ -353,9 +375,14 @@ function mediaGrid(items) {
 }
 
 /* A shared post, Facebook style: the sharer's entry (with optional caption) wrapping the original post. */
+/* clicking the embedded original post opens that post */
+function linkToPost(el, id) {
+  el.style.cursor = 'pointer';
+  el.addEventListener('click', e => { if (e.target.closest('a, button, input, textarea, video, .menu-wrap, .media')) return; location.hash = '#/post/' + id; });
+}
 function sharedCard(post, onRemove) {
   const inner = postCard({ ...post, sharedBy: null });
-  inner.classList.add('embedded');
+  inner.classList.add('embedded'); linkToPost(inner, post.id);
   const mineShare = post.sharedBy === state.me.id;
   const card = h('article', { class: 'post share-entry' });
   const av = h('div'), head = h('div', { class: 'post-head' });
@@ -371,7 +398,7 @@ function sharedCard(post, onRemove) {
   }
   getUser(post.sharedBy).then(u => {
     av.replaceWith(h('a', { href: '#/profile/' + u.id }, avatar(u, 42)));
-    head.replaceChildren(userName(u), h('span', { class: 'handle' }, 'shared a post'), h('span', { class: 'time' }, '· ' + timeAgo(post.sharedAt)), wrap);
+    head.replaceChildren(userName(u), h('span', { class: 'handle' }, '@' + u.username), h('span', { class: 'time' }, '· ' + timeAgo(post.sharedAt)), wrap);
   });
   main.append(head, ...(post.shareContent ? [h('div', { class: 'post-body' }, linkify(post.shareContent))] : []), inner);
   card.append(av, main);
@@ -504,7 +531,7 @@ function postCard(post, onRemove) {
     openModal('Edit post', ta, close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: async () => { const p = await act(api('editPost', { postId: id, content: (ta.value.trim() + (refId ? `\n[share:${refId}]` : '')).trim() || NO_TEXT })); if (p) { post.content = p.content; body.hidden = !postText(p.content); body.replaceChildren(...linkify(postText(p.content))); close(); } } }, 'Save')]);
   }
   function changeVis() {
-    const sel = h('select', null, ...['public', 'friends', 'private'].map(v => h('option', { value: v, selected: lc(post.visibility) === v }, v[0].toUpperCase() + v.slice(1))));
+    const sel = visPicker(lc(post.visibility), true);
     openModal('Who can see this post?', sel, close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: async () => { const p = await act(api('changePostVisibility', { postId: id, visibility: sel.value })); if (p) { post.visibility = sel.value; close(); toast('Visibility updated', 'ok'); } } }, 'Save')]);
   }
   async function del() { if (await confirmDialog('This post and its comments will be deleted.', 'Delete')) { if (await act(api('deletePost', { postId: id }), 'Post deleted')) { card.remove(); onRemove && onRemove(); } } }
@@ -519,7 +546,7 @@ function postCard(post, onRemove) {
 
   let addBtn = null;
   if (post.suggested && !mine && !state.friendIds.has(Number(post.authorId))) {   // friends: no button at all
-    let state_ = post.requested ? 'sent' : 'none';
+    let state_ = (post.requested || state.sentTo.has(Number(post.authorId))) ? 'sent' : 'none';
     addBtn = h('button', { class: 'btn sm primary add-friend' });
     const paintAdd = () => {
       addBtn.className = 'btn sm add-friend' + (state_ === 'none' ? ' primary' : '');
@@ -530,7 +557,7 @@ function postCard(post, onRemove) {
     addBtn.onclick = async e => {
       e.stopPropagation();
       const d = await act(api('addFriend', { friendId: post.authorId }), 'Friend request sent');
-      if (d) { state_ = d.status && lc(d.status) === 'accepted' ? 'friend' : 'sent'; paintAdd(); }
+      if (d) { state_ = d.status && lc(d.status) === 'accepted' ? 'friend' : 'sent'; if (state_ === 'sent') state.sentTo.add(Number(post.authorId)); paintAdd(); }
     };
     addBtn.onclick = lockClick(addBtn, addBtn.onclick);
     paintAdd();
@@ -538,7 +565,7 @@ function postCard(post, onRemove) {
   getUser(post.authorId).then(u => {
     const vis = lc(post.visibility);
     av.replaceWith(h('a', { href: '#/profile/' + u.id }, avatar(u, 42)));
-    head.replaceChildren(userName(u), h('span', { class: 'handle' }, refId ? 'shared a post' : '@' + u.username), h('span', { class: 'time' }, '· ' + timeAgo(post.createdAt)),
+    head.replaceChildren(userName(u), h('span', { class: 'handle' }, '@' + u.username), h('span', { class: 'time' }, '· ' + timeAgo(post.createdAt)),
       ...(vis && vis !== 'public' ? [h('span', { class: 'vis', title: vis, html: `<span class="ic" style="width:14px;height:14px"><svg viewBox="0 0 24 24">${ICONS[VIS_ICON[vis]] || ''}</svg></span>` })] : []), ...(addBtn ? [addBtn] : []), wrap);
   });
   const mediaBox = h('div');
@@ -546,7 +573,7 @@ function postCard(post, onRemove) {
   const embedBox = refId ? h('div', { class: 'share-embed-slot' }, h('div', { class: 'muted small' }, 'Loading shared post...')) : null;
   if (refId) api('getPost', { postId: refId }).then(r => {
     if (!r.ok) return embedBox.replaceChildren(h('div', { class: 'muted small' }, 'This shared post is no longer available.'));
-    const inner = postCard({ ...r.data, sharedBy: null }); inner.classList.add('embedded', 'share-embed'); embedBox.replaceChildren(inner);
+    const inner = postCard({ ...r.data, sharedBy: null }); inner.classList.add('embedded', 'share-embed'); linkToPost(inner, r.data.id); embedBox.replaceChildren(inner);
   });
   main.append(head, body, ...(embedBox ? [embedBox] : []), mediaBox, h('div', { class: 'post-actions' }, likeBtn, cmtBtn, shareBtn, saveBtn));
   card.append(av, main);
@@ -604,8 +631,7 @@ function composerBox(onPosted, opts = {}) {
   const previews = h('div', { class: 'previews' });
   const picker = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, class: 'hidden' });
   const defVis = lc(state.settings && state.settings.postVisibility) || 'public';
-  const vis = h('select', { 'aria-label': 'Who can see this post' },
-    ...[['public', 'Public'], ['friends', 'Friends'], ['private', 'Only me']].map(([v, l]) => h('option', { value: v, selected: v === defVis }, l)));
+  const vis = visPicker(defVis);
   const ring = h('span', { class: 'cmp-ring', 'aria-hidden': 'true' });
   const count = h('span', { class: 'cmp-count' });
   const btn = h('button', { class: 'btn primary', disabled: true, onclick: submit }, 'Post');
@@ -706,10 +732,19 @@ async function viewHome() {
 /* Public posts from people you are not connected to yet, each with an "Add friend" button.
    Sources (the backend has no discover endpoint): trending hashtags, friends-of-friends, and, for a brand-new
    network, people found by name. Everything is limited to what the viewer is allowed to see. */
+/* one source of truth for "request already sent", so every Add/Requested button agrees */
+async function loadSent() { const r = await api('getSentRequests', { page: 0 }); state.sentTo = new Set((r.ok ? r.data : []).map(x => Number(x.toId))); }
+function addFriendBtn(u, cls) {
+  const b = h('button', { class: cls || 'btn sm' });
+  const paint = () => { const sent = state.sentTo.has(Number(u.id)); b.textContent = sent ? 'Requested' : 'Add'; b.disabled = sent; };
+  b.onclick = lockClick(b, async () => { if (await act(api('addFriend', { friendId: u.id }), 'Request sent')) { state.sentTo.add(Number(u.id)); paint(); } });
+  paint(); return b;
+}
 async function suggestedPosts(skip) {
   const me = state.me.id;
   const [tr, rec, sent] = await Promise.all([api('getTrendingHashtags'), api('getRecommendations'), api('getSentRequests', { page: 0 })]);
-  const requested = new Set((sent.ok ? sent.data : []).map(r => r.toId));
+  const requested = new Set((sent.ok ? sent.data : []).map(r => Number(r.toId)));
+  state.sentTo = new Set(requested);
   const found = [];
   const take = list => list.forEach(p => { if (!p.sharedBy && p.authorId !== me && !skip.has(Number(p.authorId)) && !state.friendIds.has(Number(p.authorId))) found.push(p); });
   const tagRes = await Promise.all((tr.ok ? tr.data : []).slice(0, 6).map(t => api('searchByHashtag', { tag: t.tag, page: 0 })));
@@ -725,7 +760,7 @@ async function suggestedPosts(skip) {
   const seen = new Set();
   return found.filter(p => !seen.has(p.id) && seen.add(p.id))
     .sort((x, y) => parseDate(y.createdAt) - parseDate(x.createdAt)).slice(0, 30)
-    .map(p => ({ ...p, suggested: true, requested: requested.has(p.authorId) }));
+    .map(p => ({ ...p, suggested: true, requested: requested.has(Number(p.authorId)) }));
 }
 
 /* ---------------- explore ---------------- */
@@ -898,14 +933,14 @@ async function viewFriends() {
           list.append(userRow(u, incoming ? h('div', { class: 'row' },
             h('button', { class: 'btn sm primary', onclick: async e => { if (await act(api('acceptFriendRequest', { requestId: rq.id }), 'Friend added')) e.target.closest('.list-item').remove(); } }, 'Accept'),
             h('button', { class: 'btn sm', onclick: async e => { if (await act(api('rejectFriendRequest', { requestId: rq.id }))) e.target.closest('.list-item').remove(); } }, 'Decline'))
-            : h('button', { class: 'btn sm', onclick: async e => { if (await act(api('cancelFriendRequest', { requestId: rq.id }))) e.target.closest('.list-item').remove(); } }, 'Cancel'))); }
+            : h('button', { class: 'btn sm', onclick: async e => { if (await act(api('cancelFriendRequest', { requestId: rq.id }))) { state.sentTo.delete(Number(rq.toId)); e.target.closest('.list-item').remove(); } } }, 'Cancel'))); }
         card.append(reqs.length ? list : h('span', { class: 'muted small' }, 'None.')); return card;
       };
       box.append(await mk('Received', pend.ok ? pend.data : [], true), await mk('Sent', sent.ok ? sent.data : [], false)); body.replaceChildren(box);
     } else if (tab === 'suggestions') {
-      const r = await api('getRecommendations'); const rs = r.ok ? r.data : []; const us = await usersFromIds(rs.map(x => x.userId));
+      await loadSent(); const r = await api('getRecommendations'); const rs = r.ok ? r.data : []; const us = await usersFromIds(rs.map(x => x.userId));
       body.replaceChildren(us.length ? h('div', { class: 'card list' }, ...us.map((u, i) => userRow(u, h('div', { class: 'row' }, h('span', { class: 'muted tiny' }, rs[i].mutualCount + ' mutual'),
-        h('button', { class: 'btn sm primary', onclick: async e => { if (await act(api('addFriend', { friendId: u.id }), 'Request sent')) e.target.closest('button').setAttribute('disabled', ''); } }, 'Add'))))) : empty('users', 'No suggestions yet. They appear when your friends have friends.'));
+        addFriendBtn(u, 'btn sm primary'))))) : empty('users', 'No suggestions yet. They appear when your friends have friends.'));
     } else {
       const r = await api('getBlockedUsers'); const us = await usersFromIds(r.ok ? r.data : []);
       body.replaceChildren(us.length ? h('div', { class: 'card list' }, ...us.map(u => userRow(u, h('button', { class: 'btn sm', onclick: async e => { if (await act(api('unblockUser', { targetId: u.id }), 'Unblocked')) e.target.closest('.list-item').remove(); } }, 'Unblock')))) : empty('block', 'You have not blocked anyone.'));
