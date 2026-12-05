@@ -1172,8 +1172,10 @@ async function viewSettings() {
     sw('Private account', 'Only friends can follow you', 'isPrivate'), sel('Default post visibility', 'postVisibility', [['public', 'Public'], ['friends', 'Friends'], ['private', 'Only me']]),
     sel('Who can message me', 'whoCanMessage', [['everyone', 'Everyone'], ['friends', 'Friends'], ['nobody', 'Nobody']]), sw('Notifications', null, 'notifyEnabled'),
     h('div', { class: 'list-item' }, h('div', { class: 'grow' }, 'Language'), dropPicker([['en', 'English'], ['ar', 'العربية']], LANG, { end: true, aria: 'Language', onChange: async v => {
-      const d = await act(api('updateSettings', { settings: { ...(state.settings || s), language: v, userId: me.id } }));   // switches at once, no Save needed
-      if (d) state.settings = d; setLang(v); } }))),
+      // The language is kept on this device (works with no server help). Saving it to the account is best-effort and silent:
+      // if the database refuses it, the user must not see an error for something that already worked.
+      try { const r = await api('updateSettings', { settings: { ...(state.settings || s), language: v, userId: me.id } }); if (r.ok && r.data) state.settings = r.data; } catch (e) { /* ignore */ }
+      setLang(v); } }))),
     h('div', { style: 'margin-top:14px' }, h('button', { class: 'btn primary', onclick: async () => { const d = await act(api('updateSettings', { settings: { ...s, userId: me.id } }), 'Settings saved'); if (d) { state.settings = d; applyTheme(); setLang(s.language); } } }, 'Save settings')));
   const oldP = h('input', { type: 'password', placeholder: 'Current password' }), newP = h('input', { type: 'password', placeholder: 'New password (min 8)' });
   const pass = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Password'), h('div', { class: 'col' }, oldP, newP,
