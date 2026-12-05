@@ -776,3 +776,17 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .vp-opt.on { background: var(--accent-soft); } .vp-opt.on .ic:last-child { color: var(--accent); }
 .vpick.inline { display: block; } .vpick.inline .vp-trig { display: none; }
 .vpick.inline .vp-menu { display: block; position: static; box-shadow: none; border: 0; padding: 0; min-width: 0; max-width: none; background: none; }
+
+.keep { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text2); cursor: pointer; user-select: none; }
+.keep input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+
+/* ---- Arabic / right-to-left ---- */
+html[lang=ar], html[lang=ar] body, html[lang=ar] button, html[lang=ar] input, html[lang=ar] textarea, html[lang=ar] select { font-family: 'Segoe UI', Tahoma, 'Noto Sans Arabic', system-ui, sans-serif; }
+html[dir=rtl] .c-meta { margin: 3px 12px 0 0; }
+html[dir=rtl] .vp-menu { left: auto; right: 0; }
+html[dir=rtl] .vp-opt { text-align: right; }
+html[dir=rtl] .vp-caret { margin-left: 0; margin-right: 2px; }
+
+.vpick.end .vp-menu { left: auto; right: 0; } html[dir=rtl] .vpick.end .vp-menu { right: auto; left: 0; }
+.list-item .vp-trig { height: 34px; }
+.auth-form { position: relative; } .lang-switch { position: absolute; top: 18px; right: 18px; } html[dir=rtl] .lang-switch { right: auto; left: 18px; }

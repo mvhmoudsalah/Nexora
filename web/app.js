@@ -5,6 +5,97 @@
 const $ = (s, el = document) => el.querySelector(s);
 const PAGE = 20;
 const TOKEN_KEY = 'nx_token';
+/* ---------------- language (English / العربية) ---------------- */
+const LANG = (() => { try { return localStorage.getItem('nx_lang') === 'ar' ? 'ar' : 'en'; } catch (e) { return 'en'; } })();
+const LOC = LANG === 'ar' ? 'ar-EG' : undefined;   // used for dates
+const AR = {
+  'A post can have 10 files at most.': 'يمكن إضافة 10 ملفات كحد أقصى في المنشور.', 'Accept': 'قبول', 'Accept request': 'قبول الطلب', 'Account': 'الحساب',
+  'Account deactivated': 'تم تعطيل الحساب', 'Account deleted': 'تم حذف الحساب', 'Add': 'إضافة', 'Add a caption (optional)...': 'أضف تعليقًا (اختياري)...',
+  'Add a photo': 'إضافة صورة', 'Add a photo (or drag one here)': 'إضافة صورة (أو اسحبها هنا)', 'Add friend': 'إضافة صديق',
+  'Add friends to get suggestions.': 'أضف أصدقاء لتظهر لك اقتراحات.', 'Add photos or videos': 'إضافة صور أو فيديوهات', 'Alerts': 'التنبيهات',
+  'Already have an account?': 'لديك حساب بالفعل؟', 'Anyone can see this post': 'يمكن لأي شخص رؤية هذا المنشور', 'Appearance': 'المظهر',
+  'Are you sure?': 'هل أنت متأكد؟', 'Back': 'رجوع', 'Bio': 'نبذة', 'Block': 'حظر', 'Block user': 'حظر المستخدم', 'Blocked': 'المحظورون',
+  'Blocking removes any friendship and follows, and you will no longer see each other.': 'الحظر يلغي الصداقة والمتابعة ولن يرى أحدكما الآخر.',
+  'Cancel': 'إلغاء', 'Change visibility': 'تغيير من يمكنه الرؤية', 'Chat': 'محادثة', 'Chats': 'المحادثات', 'Choose an image file.': 'اختر ملف صورة.',
+  'Close': 'إغلاق', 'Confirm': 'تأكيد', 'Confirm with your password': 'أكد بكلمة المرور', 'Copy link': 'نسخ الرابط', 'Create': 'إنشاء',
+  'Create account': 'إنشاء حساب', 'Create your account': 'أنشئ حسابك', 'Current password': 'كلمة المرور الحالية', 'Dark': 'داكن', 'Deactivate': 'تعطيل',
+  'Decline': 'رفض', 'Default post visibility': 'خصوصية المنشورات الافتراضية', 'Delete': 'حذف', 'Delete account': 'حذف الحساب', 'Delete forever': 'حذف نهائي',
+  'Delete group': 'حذف المجموعة', 'Delete share': 'حذف المشاركة', 'Demote': 'إلغاء الإشراف', 'Description (optional)': 'الوصف (اختياري)',
+  'Details (optional)': 'التفاصيل (اختياري)', 'Direct message': 'رسالة خاصة', 'Display name': 'الاسم المعروض', 'Edit': 'تعديل', 'Edit post': 'تعديل المنشور',
+  'Edit profile': 'تعديل الملف الشخصي', 'Email': 'البريد الإلكتروني', 'Everyone': 'الجميع', 'Explore': 'استكشاف', 'Follow': 'متابعة', 'Followers': 'المتابعون',
+  'Following': 'يتابع', 'Follows you': 'يتابعك', 'Friend added': 'تمت إضافة الصديق', 'Friend request sent': 'تم إرسال طلب الصداقة', 'Friends': 'الأصدقاء',
+  'Group ID': 'معرّف المجموعة', 'Group chat': 'محادثة جماعية', 'Group created': 'تم إنشاء المجموعة', 'Group deleted': 'تم حذف المجموعة', 'Group name': 'اسم المجموعة',
+  'Groups': 'المجموعات', 'Home': 'الرئيسية', 'JPG or PNG, cropped to a square.': 'JPG أو PNG، تُقص إلى مربع.', 'Join': 'انضمام', 'Join group': 'الانضمام للمجموعة',
+  'Join the group to see its members.': 'انضم للمجموعة لترى أعضاءها.', 'Join to connect with friends and groups.': 'انضم لتتواصل مع الأصدقاء والمجموعات.',
+  'Join with an ID': 'انضم بالمعرّف', 'Joined': 'انضممت', 'Joined group': 'تم الانضمام للمجموعة', 'Keep me logged in': 'ابقني مسجّل الدخول', 'Language': 'اللغة',
+  'Leave': 'مغادرة', 'Leave this group?': 'مغادرة هذه المجموعة؟', 'Light': 'فاتح', 'Link copied': 'تم نسخ الرابط', 'Load more': 'عرض المزيد', 'Load older': 'عرض الأقدم',
+  'Loading shared post...': 'جارٍ تحميل المنشور المشارك...', 'Log in': 'تسجيل الدخول', 'Log in to see what your network is up to.': 'سجّل الدخول لترى جديد أصدقائك.',
+  'Log out': 'تسجيل الخروج', 'Make admin': 'جعله مشرفًا', 'Make owner': 'جعله المالك', 'Mark all read': 'تحديد الكل كمقروء', 'Message': 'رسالة', 'Messages': 'الرسائل',
+  'Moderation': 'الإشراف', 'More': 'المزيد', 'New group': 'مجموعة جديدة', 'New here?': 'جديد هنا؟', 'New message': 'رسالة جديدة', 'New password (min 8)': 'كلمة مرور جديدة (8 على الأقل)',
+  'New post': 'منشور جديد', 'Next': 'التالي', 'No conversations yet.': 'لا توجد محادثات بعد.', 'No description': 'لا يوجد وصف', 'No followers yet.': 'لا يوجد متابعون بعد.',
+  'No friends yet.': 'لا يوجد أصدقاء بعد.', 'No posts here yet.': 'لا توجد منشورات هنا بعد.', 'No suggestions yet. They appear when your friends have friends.': 'لا توجد اقتراحات بعد. تظهر عندما يكون لأصدقائك أصدقاء.',
+  'Nobody': 'لا أحد', 'Not following anyone yet.': 'لا تتابع أحدًا بعد.', 'Notifications': 'الإشعارات', 'Only friends can follow you': 'الأصدقاء فقط يمكنهم متابعتك',
+  'Only me': 'أنا فقط', 'Only photos can be added to a comment.': 'يمكن إضافة الصور فقط إلى التعليق.', 'Only you can see this post': 'أنت فقط ترى هذا المنشور', 'Only your friends': 'أصدقاؤك فقط',
+  'Open chat': 'فتح المحادثة', 'Ownership transferred': 'تم نقل الملكية', 'Password': 'كلمة المرور', 'Password (min 8 characters)': 'كلمة المرور (8 أحرف على الأقل)',
+  'Password changed': 'تم تغيير كلمة المرور', 'People you may know': 'أشخاص قد تعرفهم', 'Photo / Video': 'صورة / فيديو', 'Post': 'نشر', 'Post deleted': 'تم حذف المنشور', 'Posted': 'تم النشر',
+  'Posts': 'المنشورات', 'Previous': 'السابق', 'Privacy & preferences': 'الخصوصية والتفضيلات', 'Private account': 'حساب خاص', 'Profile': 'الملف الشخصي', 'Profile updated': 'تم تحديث الملف الشخصي',
+  'Public': 'عام', 'Received': 'المستلمة', 'Remove': 'إزالة', 'Remove photo': 'إزالة الصورة', 'Remove this shared post from your profile?': 'إزالة هذا المنشور المشارك من ملفك الشخصي؟',
+  'Report': 'إبلاغ', 'Report post': 'الإبلاغ عن المنشور', 'Report sent': 'تم إرسال البلاغ', 'Report user': 'الإبلاغ عن المستخدم', 'Request sent': 'تم إرسال الطلب', 'Requested': 'تم الطلب',
+  'Requests': 'الطلبات', 'Role updated': 'تم تحديث الدور', 'Save': 'حفظ', 'Save settings': 'حفظ الإعدادات', 'Saved': 'المحفوظات', 'Saved on this device only': 'محفوظ على هذا الجهاز فقط',
+  'Say hello!': 'قل مرحبًا!', 'Say something about this... (optional)': 'اكتب شيئًا عن هذا... (اختياري)', 'Search username...': 'ابحث عن اسم مستخدم...',
+  'See how everyone is connected.': 'اكتشف كيف يرتبط الجميع.', 'Select a conversation.': 'اختر محادثة.', 'Send': 'إرسال', 'Sent': 'المرسلة', 'Settings': 'الإعدادات',
+  'Settings saved': 'تم حفظ الإعدادات', 'Share now': 'شارك الآن', 'Share post': 'مشاركة المنشور', 'Share removed': 'تمت إزالة المشاركة', 'Share something with your network...': 'شارك شيئًا مع أصدقائك...',
+  'Share to your profile': 'المشاركة على ملفك الشخصي', 'Something went wrong': 'حدث خطأ ما', 'Suggested for you': 'مقترح لك', 'Suggestions': 'اقتراحات', 'System': 'النظام',
+  'That photo is too large (10 MB maximum).': 'الصورة كبيرة جدًا (10 ميجابايت كحد أقصى).', 'Theme': 'السمة', 'This deletes the group, its members and its chat.': 'سيحذف هذا المجموعة وأعضاءها ومحادثتها.',
+  'This post and its comments will be deleted.': 'سيتم حذف هذا المنشور وتعليقاته.', 'This shared post is no longer available.': 'هذا المنشور المشارك لم يعد متاحًا.', 'Transfer': 'نقل',
+  'Trending': 'الأكثر تداولًا', 'Unblock': 'إلغاء الحظر', 'Unblocked': 'تم إلغاء الحظر', 'Upload photo': 'رفع صورة', 'User blocked': 'تم حظر المستخدم', 'Username': 'اسم المستخدم',
+  'Username or email': 'اسم المستخدم أو البريد', 'Video': 'فيديو', 'View photo': 'عرض الصورة', 'Visibility updated': 'تم تحديث الخصوصية', 'Welcome back': 'مرحبًا بعودتك',
+  'Who can message me': 'من يمكنه مراسلتي', 'Who can see this post': 'من يمكنه رؤية هذا المنشور', 'Who can see this post?': 'من يمكنه رؤية هذا المنشور؟', 'Write a comment...': 'اكتب تعليقًا...',
+  'Write a post': 'اكتب منشورًا', 'You': 'أنت', 'You are all caught up.': 'لقد شاهدت كل شيء.', 'You are already a member': 'أنت عضو بالفعل', 'You are not in any group yet.': 'لست في أي مجموعة بعد.',
+  'You are now friends': 'أصبحتما صديقين', 'You have not blocked anyone.': 'لم تحظر أي شخص.', 'Your feed is empty. Add friends or follow people to see their posts.': 'صفحتك فارغة. أضف أصدقاء أو تابع أشخاصًا لترى منشوراتهم.',
+  'Your profile and posts are hidden until you log in again and reactivate.': 'سيتم إخفاء ملفك ومنشوراتك حتى تسجّل الدخول وتعيد التفعيل.',
+  "What's happening? Use #hashtags": 'ماذا يحدث؟ استخدم #الوسوم', 'View profile': 'عرض الملف الشخصي', 'Password & security': 'كلمة المرور', 'Change password': 'تغيير كلمة المرور',
+  'Nothing trending yet.': 'لا يوجد شيء رائج بعد.', 'now': 'الآن', 'Edit group': 'تعديل المجموعة', 'Members': 'الأعضاء', 'Search': 'بحث', 'Users': 'المستخدمون', 'Tags': 'الوسوم',
+};
+const AR_PAT = [
+  [/^(\d+) mutual friends?$/, '$1 صديق مشترك'], [/^(\d+) mutual$/, '$1 مشترك'], [/^(\d+) posts?$/, '$1 منشور'],
+  [/^(\d+)m$/, '$1د'], [/^(\d+)h$/, '$1س'], [/^(\d+)d$/, '$1ي'], [/^· (\d+)m$/, '· $1د'], [/^· (\d+)h$/, '· $1س'], [/^· (\d+)d$/, '· $1ي'], [/^· now$/, '· الآن'],
+  [/^(\d+) Followers$/i, '$1 متابع'], [/^(\d+) Following$/i, '$1 يتابع'],
+];
+function trText(t) {
+  const k = t.trim(); if (!k) return t;
+  let v = AR[k];
+  if (v === undefined) for (const [re, r] of AR_PAT) if (re.test(k)) { v = k.replace(re, r); break; }
+  return v === undefined ? t : t.replace(k, v);
+}
+const TR_SKIP = 'script, style, textarea, input, .post-body, .bubble-c, .bio, .msg, .chat-body .txt';   // never translate what people wrote
+function trTree(root) {
+  if (root.nodeType === 3) { if (!(root.parentElement && root.parentElement.closest(TR_SKIP))) { const n = trText(root.nodeValue); if (n !== root.nodeValue) root.nodeValue = n; } return; }
+  if (root.nodeType !== 1 || root.closest(TR_SKIP)) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts = []; for (let n = w.nextNode(); n; n = w.nextNode()) texts.push(n);
+  texts.forEach(n => { if (!(n.parentElement && n.parentElement.closest(TR_SKIP))) { const v = trText(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; } });
+  [root, ...root.querySelectorAll('[placeholder],[title],[aria-label]')].forEach(el => {
+    if (el.closest && el.closest('.post-body')) return;
+    ['placeholder', 'title', 'aria-label'].forEach(a => { if (el.hasAttribute && el.hasAttribute(a)) { const v = trText(el.getAttribute(a)); if (v !== el.getAttribute(a)) el.setAttribute(a, v); } });
+  });
+}
+function setLang(l) {
+  l = l === 'ar' ? 'ar' : 'en';
+  if (l === LANG) return;
+  try { localStorage.setItem('nx_lang', l); if (localStorage.getItem('nx_lang') === l) location.reload(); } catch (e) { /* storage blocked */ }
+}
+if (LANG === 'ar') {
+  document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl';
+  new MutationObserver(ms => ms.forEach(m => {
+    if (m.type === 'childList') m.addedNodes.forEach(trTree);
+    else if (m.type === 'characterData') trTree(m.target);
+    else if (m.type === 'attributes') trTree(m.target);
+  })).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title', 'aria-label'] });
+  trTree(document.body);
+}
+
+
 const lc = v => String(v == null ? '' : v).toLowerCase();
 
 /* Any click handler that is async locks its button until it finishes, so a double click can never run it twice. */
@@ -72,14 +163,14 @@ function parseDate(d) {
 function fullDate(d) {
   const x = parseDate(d); if (isNaN(x)) return '';
   const opt = { month: 'short', day: 'numeric' }; if (x.getFullYear() !== new Date().getFullYear()) opt.year = 'numeric';
-  return x.toLocaleDateString(undefined, opt) + ' at ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return x.toLocaleDateString(LOC, opt) + (LANG === 'ar' ? ' في ' : ' at ') + x.toLocaleTimeString(LOC, { hour: 'numeric', minute: '2-digit' });
 }
 function timeAgo(d) {
   const s = (Date.now() - parseDate(d).getTime()) / 1000;
   if (!isFinite(s)) return '';
   if (s < 60) return 'now'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h';
   if (s < 604800) return Math.floor(s / 86400) + 'd';
-  return parseDate(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return parseDate(d).toLocaleDateString(LOC, { month: 'short', day: 'numeric' });
 }
 /* A post with only photos/videos has no text. The backend rejects empty content, so we store an invisible character. */
 const NO_TEXT = '\u200B';
@@ -176,9 +267,12 @@ function showAuth() {
   stopTimers();
   let mode = 'login';
   const err = h('div', { class: 'small', style: 'color:var(--red);min-height:18px;margin-top:8px' });
-  const f = { user: h('input', { type: 'text', placeholder: 'Username or email', autocomplete: 'username' }), name: h('input', { type: 'text', placeholder: 'Username' }),
-    email: h('input', { type: 'email', placeholder: 'Email' }), pass: h('input', { type: 'password', placeholder: 'Password', autocomplete: 'current-password' }),
+  const f = { user: h('input', { type: 'text', name: 'username', placeholder: 'Username or email', autocomplete: 'username' }), name: h('input', { type: 'text', placeholder: 'Username' }),
+    email: h('input', { type: 'email', placeholder: 'Email' }), pass: h('input', { type: 'password', name: 'password', placeholder: 'Password', autocomplete: 'current-password' }),
     newPass: h('input', { type: 'password', placeholder: 'Password (min 8 characters)', autocomplete: 'new-password' }) };
+  try { f.user.value = localStorage.getItem('nx_last_user') || ''; } catch (e) { /* storage blocked */ }
+  const keepBox = h('input', { type: 'checkbox', checked: true });
+  const keepRow = h('label', { class: 'keep' }, keepBox, h('span', null, 'Keep me logged in'));
   const submit = h('button', { class: 'btn primary block', onclick: go }, 'Log in');
   const seg = h('div', { class: 'seg', style: 'width:100%' });
   const form = h('div', { class: 'col' });
@@ -196,8 +290,12 @@ function showAuth() {
     } else r = await api('login', { usernameOrEmail: f.user.value.trim(), password: f.pass.value });
     submit.removeAttribute('disabled'); submit.classList.remove('loading');
     if (!r.ok) { err.textContent = r.error; shake(); return; }
-    const t = await api('issueRememberToken');
-    if (t.ok && t.data) { try { localStorage.setItem(TOKEN_KEY, t.data); } catch (e) { /* storage blocked */ } }
+    try { localStorage.setItem('nx_last_user', r.data.username || f.user.value.trim()); } catch (e) { /* storage blocked */ }
+    if (keepBox.checked || mode === 'register') {
+      try { localStorage.setItem('nx_uid', r.data.id); } catch (e) { /* storage blocked */ }
+      const t = await api('issueRememberToken');
+      if (t.ok && t.data) { try { localStorage.setItem(TOKEN_KEY, t.data); } catch (e) { /* storage blocked */ } }
+    } else { try { localStorage.removeItem('nx_uid'); localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ } }
     document.querySelector('.auth-split').classList.add('leaving'); await new Promise(z => setTimeout(z, 420)); await startSession(r.data); location.hash = '#/home';
   }
   [f.user, f.name, f.email, f.pass, f.newPass].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
@@ -210,7 +308,7 @@ function showAuth() {
   const baseDraw = draw;
   draw = function () {
     baseDraw();
-    form.replaceChildren(...(mode === 'login' ? [label('Username or email', f.user), label('Password', f.pass)] : [label('Username', f.name), label('Email', f.email), label('Password', f.newPass)]));
+    form.replaceChildren(...(mode === 'login' ? [label('Username or email', f.user), label('Password', f.pass), keepRow] : [label('Username', f.name), label('Email', f.email), label('Password', f.newPass)]));
     heading.textContent = mode === 'login' ? 'Welcome back' : 'Create your account';
     lead.textContent = mode === 'login' ? 'Log in to see what your network is up to.' : 'Join to connect with friends and groups.'; syncAuth();
     switchEl.replaceChildren(mode === 'login' ? 'New here? ' : 'Already have an account? ', h('a', { onclick: () => { mode = mode === 'login' ? 'register' : 'login'; err.textContent = ''; Object.values(f).forEach(i => { i.value = ''; }); draw(); } }, mode === 'login' ? 'Create an account' : 'Log in'));
@@ -224,13 +322,15 @@ function showAuth() {
     h('div', { class: 'copy' }, h('h1', null, ...'See how everyone is connected.'.split(' ').map((w, i) => h('span', { class: 'w', style: '--i:' + i }, w + ' '))), h('p', null, 'Friends, groups and the shortest path between any two people, all in one place.')));
   art.addEventListener('pointermove', e => { const r = art.getBoundingClientRect(); art.style.setProperty('--mx', ((e.clientX - r.left) / r.width - .5).toFixed(3)); art.style.setProperty('--my', ((e.clientY - r.top) / r.height - .5).toFixed(3)); });
   app.replaceChildren(h('div', { class: 'auth-split' }, art,
-    h('div', { class: 'auth-form' }, h('div', { class: 'auth' }, h('div', { class: 'brand brand-m', html: logoSvg() + '<span>Nexora</span>' }), tabs, body, demo))));
+    h('div', { class: 'auth-form' }, h('button', { class: 'btn sm lang-switch', type: 'button', onclick: () => setLang(LANG === 'ar' ? 'en' : 'ar') }, LANG === 'ar' ? 'English' : 'العربية'), h('div', { class: 'auth' }, h('div', { class: 'brand brand-m', html: logoSvg() + '<span>Nexora</span>' }), tabs, body, demo))));
   syncAuth();
 }
 
 async function startSession(user) {
-  state.me = user; sessionStorage.setItem('uid', user.id); userCache.set(user.id, Promise.resolve(user));
+  state.me = user; sessionStorage.setItem('uid', user.id);
+  try { if (localStorage.getItem('nx_uid') || localStorage.getItem(TOKEN_KEY)) localStorage.setItem('nx_uid', user.id); } catch (e) { /* ignore */ } userCache.set(user.id, Promise.resolve(user));
   const s = await api('getSettings'); state.settings = s.ok ? s.data : null; applyTheme();
+  { const L = state.settings && lc(state.settings.language); if ((L === 'ar' || L === 'en') && L !== LANG && !sessionStorage.getItem('nx_lang_sync') && localStorage.getItem('nx_lang') === null) { sessionStorage.setItem('nx_lang_sync', '1'); setLang(L); } }
   state.liked.clear(); state.saved.clear();
 }
 const PALETTES = [['twitter', 'Twitter', '#1D9BF0', '#1A8CD8'], ['aurora', 'Aurora', '#7262F4', '#4C7BF6'], ['lagoon', 'Lagoon', '#1E7EA0', '#2B9CC4'], ['ocean', 'Ocean', '#2CC8EC', '#3F95FF'], ['emerald', 'Emerald', '#34D399', '#1CBFB5'], ['sunset', 'Sunset', '#F25A80', '#F2843F']];
@@ -244,7 +344,7 @@ function applyTheme() {
 }
 async function logout() {
   let token = null;
-  try { token = localStorage.getItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+  try { token = localStorage.getItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); localStorage.removeItem('nx_uid'); } catch (e) { /* ignore */ }
   if (token) await api('forgetSession', { token });
   await api('logout'); sessionStorage.removeItem('uid'); state.me = null; location.hash = '#/login'; showAuth();
 }
@@ -336,19 +436,21 @@ function linkify(text) {
 const VIS_ICON = { public: 'globe', friends: 'users', private: 'lock' };
 /* custom "who can see this" picker (replaces the ugly native <select>); read the choice with .value */
 const VIS_OPTS = [['public', 'Public', 'Anyone can see this post', 'globe'], ['friends', 'Friends', 'Only your friends', 'users'], ['private', 'Only me', 'Only you can see this post', 'lock']];
-function visPicker(initial, inline) {
-  let value = VIS_OPTS.some(o => o[0] === initial) ? initial : 'public';
-  const root = h('div', { class: 'vpick' + (inline ? ' inline' : '') });
-  const trig = h('button', { type: 'button', class: 'vp-trig', 'aria-haspopup': 'listbox', 'aria-label': 'Who can see this post' });
+const visPicker = (initial, inline) => dropPicker(VIS_OPTS, initial, { inline, aria: 'Who can see this post' });
+/* nice dropdown used everywhere instead of the browser's <select>. opts = [[value, label, description?, iconName?]]; read .value */
+function dropPicker(opts, initial, cfg = {}) {
+  let value = opts.some(o => o[0] === initial) ? initial : opts[0][0];
+  const root = h('div', { class: 'vpick' + (cfg.inline ? ' inline' : '') + (cfg.end ? ' end' : '') });
+  const trig = h('button', { type: 'button', class: 'vp-trig', 'aria-haspopup': 'listbox', 'aria-label': cfg.aria || 'Choose' });
   const menu = h('div', { class: 'vp-menu', role: 'listbox' });
   const onDoc = e => { if (!root.contains(e.target)) close(); };
   function close() { root.classList.remove('open'); document.removeEventListener('click', onDoc); }
   function paint() {
-    const cur = VIS_OPTS.find(o => o[0] === value);
-    trig.replaceChildren(icon(cur[3]), h('span', null, cur[1]), h('i', { class: 'vp-caret' }));
-    menu.replaceChildren(...VIS_OPTS.map(o => h('button', { type: 'button', role: 'option', class: 'vp-opt' + (o[0] === value ? ' on' : ''), 'aria-selected': String(o[0] === value),
-      onclick: e => { e.stopPropagation(); value = o[0]; paint(); close(); } },
-      icon(o[3]), h('div', { class: 'grow' }, h('b', null, o[1]), h('small', null, o[2])), o[0] === value ? icon('check') : null)));
+    const cur = opts.find(o => o[0] === value);
+    trig.replaceChildren(...(cur[3] ? [icon(cur[3])] : []), h('span', null, cur[1]), h('i', { class: 'vp-caret' }));
+    menu.replaceChildren(...opts.map(o => h('button', { type: 'button', role: 'option', class: 'vp-opt' + (o[0] === value ? ' on' : ''), 'aria-selected': String(o[0] === value),
+      onclick: e => { e.stopPropagation(); const changed = value !== o[0]; value = o[0]; paint(); close(); if (changed && cfg.onChange) cfg.onChange(value); } },
+      ...(o[3] ? [icon(o[3])] : []), h('div', { class: 'grow' }, h('b', null, o[1]), ...(o[2] ? [h('small', null, o[2])] : [])), o[0] === value ? icon('check') : null)));
   }
   trig.onclick = e => { e.stopPropagation(); if (root.classList.contains('open')) return close(); root.classList.add('open'); setTimeout(() => document.addEventListener('click', onDoc)); };
   root.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
@@ -595,7 +697,7 @@ function postCard(post, onRemove) {
 }
 
 async function reportDialog(kind, id) {
-  const reason = h('select', null, ...['spam', 'harassment', 'hate_speech', 'violence', 'nudity', 'other'].map(r => h('option', { value: r }, r.replace('_', ' '))));
+  const reason = dropPicker(['spam', 'harassment', 'hate_speech', 'violence', 'nudity', 'other'].map(r => [r, r[0].toUpperCase() + r.slice(1).replace('_', ' ')]), 'spam', { inline: true, aria: 'Reason' });
   const details = h('textarea', { placeholder: 'Details (optional)', maxlength: 2000 });
   openModal(kind === 'post' ? 'Report post' : 'Report user', h('div', { class: 'col' }, reason, details), close => [h('button', { class: 'btn', onclick: close }, 'Cancel'),
     h('button', { class: 'btn danger', onclick: async () => { const r = await act(api(kind === 'post' ? 'reportPost' : 'reportUser', kind === 'post' ? { postId: id, reason: reason.value, details: details.value } : { userId: id, reason: reason.value, details: details.value }), 'Report sent'); if (r) close(); } }, 'Report')]);
@@ -1065,13 +1167,14 @@ async function viewGroup(id) {
 async function viewSettings() {
   const r = await api('getSettings'); const s = r.ok ? r.data : {}; const me = state.me;
   const sw = (label, sub, key) => { const inp = h('input', { type: 'checkbox', checked: !!s[key] }); inp.onchange = () => { s[key] = inp.checked; }; return h('div', { class: 'list-item' }, h('div', { class: 'grow' }, h('div', null, label), sub && h('div', { class: 'muted small' }, sub)), h('label', { class: 'switch' }, inp, h('i'))); };
-  const sel = (label, key, opts) => { const el = h('select', { style: 'width:auto' }, ...opts.map(([v, l]) => h('option', { value: v, selected: lc(s[key]) === v }, l))); el.onchange = () => { s[key] = el.value; }; return h('div', { class: 'list-item' }, h('div', { class: 'grow' }, label), el); };
-  const lang = h('input', { type: 'text', value: s.language || 'en', style: 'width:90px' }); lang.oninput = () => { s.language = lang.value; };
+  const sel = (label, key, opts) => h('div', { class: 'list-item' }, h('div', { class: 'grow' }, label), dropPicker(opts, lc(s[key]), { end: true, aria: label, onChange: v => { s[key] = v; } }));
   const privacy = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Privacy & preferences'), h('div', { class: 'list' },
     sw('Private account', 'Only friends can follow you', 'isPrivate'), sel('Default post visibility', 'postVisibility', [['public', 'Public'], ['friends', 'Friends'], ['private', 'Only me']]),
     sel('Who can message me', 'whoCanMessage', [['everyone', 'Everyone'], ['friends', 'Friends'], ['nobody', 'Nobody']]), sw('Notifications', null, 'notifyEnabled'),
-    h('div', { class: 'list-item' }, h('div', { class: 'grow' }, 'Language code'), lang)),
-    h('div', { style: 'margin-top:14px' }, h('button', { class: 'btn primary', onclick: async () => { const d = await act(api('updateSettings', { settings: { ...s, userId: me.id } }), 'Settings saved'); if (d) { state.settings = d; applyTheme(); } } }, 'Save settings')));
+    h('div', { class: 'list-item' }, h('div', { class: 'grow' }, 'Language'), dropPicker([['en', 'English'], ['ar', 'العربية']], LANG, { end: true, aria: 'Language', onChange: async v => {
+      const d = await act(api('updateSettings', { settings: { ...(state.settings || s), language: v, userId: me.id } }));   // switches at once, no Save needed
+      if (d) state.settings = d; setLang(v); } }))),
+    h('div', { style: 'margin-top:14px' }, h('button', { class: 'btn primary', onclick: async () => { const d = await act(api('updateSettings', { settings: { ...s, userId: me.id } }), 'Settings saved'); if (d) { state.settings = d; applyTheme(); setLang(s.language); } } }, 'Save settings')));
   const oldP = h('input', { type: 'password', placeholder: 'Current password' }), newP = h('input', { type: 'password', placeholder: 'New password (min 8)' });
   const pass = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Password'), h('div', { class: 'col' }, oldP, newP,
     h('div', null, h('button', { class: 'btn', onclick: async () => { if (await act(api('changePassword', { oldPassword: oldP.value, newPassword: newP.value }), 'Password changed')) { oldP.value = newP.value = ''; } } }, 'Change password'))));
@@ -1083,8 +1186,7 @@ async function viewSettings() {
     openModal('Delete account', h('div', { class: 'col' }, h('p', { class: 'muted', style: 'margin:0' }, 'This permanently removes your posts, comments, messages and connections.'), p), close => [h('button', { class: 'btn', onclick: close }, 'Cancel'),
       h('button', { class: 'btn danger', onclick: async () => { if (await act(api('deleteAccount', { password: p.value }), 'Account deleted')) { close(); state.me = null; showAuth(); } } }, 'Delete forever')]); }
   const cur = document.documentElement.dataset.palette || 'twitter';
-  const themeSel = h('select', { style: 'width:auto' }, ...[['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([v, l]) => h('option', { value: v, selected: getTheme() === v }, l)));
-  themeSel.onchange = () => setTheme(themeSel.value);
+  const themeSel = dropPicker([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], getTheme(), { end: true, aria: 'Theme', onChange: setTheme });
   const themeRow = h('div', { class: 'list-item', style: 'padding-top:0;margin-bottom:12px' }, h('div', { class: 'grow' }, h('div', null, 'Theme'), h('div', { class: 'muted small' }, 'Saved on this device only')), themeSel);
   const pal = h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Appearance'), themeRow, h('div', { class: 'palettes' }, PALETTES.map(([k, l, a, b]) =>
     h('button', { class: 'palette' + (k === cur ? ' on' : ''), onclick: e => { setPalette(k); [...e.currentTarget.parentNode.children].forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); } },
@@ -1119,8 +1221,13 @@ const postLink = id => `${location.origin}/#/post/${id}`;
 
 /* ---------------- boot ---------------- */
 (async function boot() {
-  const uid = +sessionStorage.getItem('uid');
-  if (uid) { const r = await api('getProfile', { userId: uid }); if (r.ok) await startSession(r.data); }
+  let uid = +sessionStorage.getItem('uid');
+  if (!uid) { try { uid = +localStorage.getItem('nx_uid'); } catch (e) { /* ignore */ } }   // "Keep me logged in" survives closing the browser
+  if (uid) {
+    // getProfile is public, so also ask for something that needs a real login (settings) to know the server session is alive
+    const [alive, r] = await Promise.all([api('getSettings'), api('getProfile', { userId: uid })]);
+    if (alive.ok && r.ok) await startSession(r.data);
+  }
   if (!state.me) {
     let token = null;
     try { token = localStorage.getItem(TOKEN_KEY); } catch (e) { /* ignore */ }
