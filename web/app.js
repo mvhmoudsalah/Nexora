@@ -55,7 +55,8 @@ const AR = {
   'You are now friends': 'أصبحتما صديقين', 'You have not blocked anyone.': 'لم تحظر أي شخص.', 'Your feed is empty. Add friends or follow people to see their posts.': 'صفحتك فارغة. أضف أصدقاء أو تابع أشخاصًا لترى منشوراتهم.',
   'Your profile and posts are hidden until you log in again and reactivate.': 'سيتم إخفاء ملفك ومنشوراتك حتى تسجّل الدخول وتعيد التفعيل.',
   "What's happening? Use #hashtags": 'ماذا يحدث؟ استخدم #الوسوم', 'View profile': 'عرض الملف الشخصي', 'Password & security': 'كلمة المرور', 'Change password': 'تغيير كلمة المرور',
-  'Nothing trending yet.': 'لا يوجد شيء رائج بعد.', 'now': 'الآن', 'Edit group': 'تعديل المجموعة', 'Members': 'الأعضاء', 'Search': 'بحث', 'Users': 'المستخدمون', 'Tags': 'الوسوم',
+  'Nothing trending yet.': 'لا يوجد شيء رائج بعد.', 'Sign up': 'إنشاء حساب', 'Create an account': 'أنشئ حسابًا',
+  'Friends, groups and the shortest path between any two people, all in one place.': 'الأصدقاء والمجموعات وأقصر طريق بين أي شخصين، كل ذلك في مكان واحد.', 'now': 'الآن', 'Edit group': 'تعديل المجموعة', 'Members': 'الأعضاء', 'Search': 'بحث', 'Users': 'المستخدمون', 'Tags': 'الوسوم',
 };
 const AR_PAT = [
   [/^(\d+) mutual friends?$/, '$1 صديق مشترك'], [/^(\d+) mutual$/, '$1 مشترك'], [/^(\d+) posts?$/, '$1 منشور'],
@@ -319,7 +320,7 @@ function showAuth() {
   tabs = h('div', { class: 'auth-tabs', 'data-mode': 'login' }, h('i', { class: 'ind' }), ...['login', 'register'].map(m => h('button', { 'data-m': m, onclick: () => { if (mode === m) return; mode = m; err.textContent = ''; Object.values(f).forEach(i => { i.value = ''; }); draw(); } }, m === 'login' ? 'Log in' : 'Sign up')));
   body = h('div', { class: 'auth-body' }, heading, lead, form, err, h('div', { style: 'margin-top:6px' }, submit), switchEl);
   const art = h('div', { class: 'auth-art' }, constellation(7, 800, 700, 34, true), h('div', { class: 'hero-logo', html: logoSvg(true) }), brand(),
-    h('div', { class: 'copy' }, h('h1', null, ...'See how everyone is connected.'.split(' ').map((w, i) => h('span', { class: 'w', style: '--i:' + i }, w + ' '))), h('p', null, 'Friends, groups and the shortest path between any two people, all in one place.')));
+    h('div', { class: 'copy' }, h('h1', null, ...(LANG === 'ar' ? 'شاهد كيف يرتبط الجميع.' : 'See how everyone is connected.').split(' ').map((w, i) => h('span', { class: 'w', style: '--i:' + i }, w + ' '))), h('p', null, 'Friends, groups and the shortest path between any two people, all in one place.')));
   art.addEventListener('pointermove', e => { const r = art.getBoundingClientRect(); art.style.setProperty('--mx', ((e.clientX - r.left) / r.width - .5).toFixed(3)); art.style.setProperty('--my', ((e.clientY - r.top) / r.height - .5).toFixed(3)); });
   app.replaceChildren(h('div', { class: 'auth-split' }, art,
     h('div', { class: 'auth-form' }, h('button', { class: 'btn sm lang-switch', type: 'button', onclick: () => setLang(LANG === 'ar' ? 'en' : 'ar') }, LANG === 'ar' ? 'English' : 'العربية'), h('div', { class: 'auth' }, h('div', { class: 'brand brand-m', html: logoSvg() + '<span>Nexora</span>' }), tabs, body, demo))));

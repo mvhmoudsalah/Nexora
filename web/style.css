@@ -790,3 +790,8 @@ html[dir=rtl] .vp-caret { margin-left: 0; margin-right: 2px; }
 .vpick.end .vp-menu { left: auto; right: 0; } html[dir=rtl] .vpick.end .vp-menu { right: auto; left: 0; }
 .list-item .vp-trig { height: 34px; }
 .auth-form { position: relative; } .lang-switch { position: absolute; top: 18px; right: 18px; } html[dir=rtl] .lang-switch { right: auto; left: 18px; }
+
+/* Arabic login screen: mirror the sliding tab indicator, give hero words a gap */
+html[dir=rtl] .auth-tabs .ind { left: auto; right: 4px; }
+html[dir=rtl] .auth-tabs[data-mode="register"] .ind { transform: translateX(-100%); }
+html[dir=rtl] .auth-art h1 .w { margin-inline-end: .28em; }
