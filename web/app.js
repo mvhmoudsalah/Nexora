@@ -1,4 +1,5 @@
 'use strict';
+TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
 /* Nexora frontend - talks to the backend only through api() from api.js */
 
 /* ---------------- helpers ---------------- */

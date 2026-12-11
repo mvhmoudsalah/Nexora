@@ -123,7 +123,7 @@ public class User {
         String hash = BCrypt.hashpw(newPassword, BCrypt.gensalt(BCRYPT_COST));
         try (Connection con = ConnectDB.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")) {
+            "UPDATE users SET password_hash = ?,updated_at = CURRENT_TIMESTAMP WHERE id = ?")) {
             ps.setString(1, hash);
             ps.setInt(2, id);
             if (ps.executeUpdate() == 0) {

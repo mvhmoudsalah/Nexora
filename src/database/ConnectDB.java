@@ -24,15 +24,17 @@ public final class ConnectDB {
         }
 
         // TiDB Cloud requires an encrypted connection.
-        String url = "jdbc:mysql://" + host + ":" + port + "/" + database
-                + "?sslMode=VERIFY_IDENTITY"
-                + "&serverTimezone=UTC"
-                + "&useUnicode=true&characterEncoding=utf8";
+       String url = "jdbc:mysql://" + host + ":" + port + "/" + database
+        + "?sslMode=VERIFY_IDENTITY"
+        + "&connectionTimeZone=UTC"
+        + "&forceConnectionTimeZoneToSession=true"
+        + "&useUnicode=true&characterEncoding=utf8";
 
         HikariConfig c = new HikariConfig();
         c.setJdbcUrl(url);
         c.setUsername(user);
         c.setPassword(password);
+        c.setConnectionInitSql("SET time_zone = '+00:00'"); 
         c.setMaximumPoolSize(10);
         c.setMinimumIdle(2);
         c.setConnectionTimeout(15000);
