@@ -1,5 +1,4 @@
 'use strict';
-TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
 /* Nexora frontend - talks to the backend only through api() from api.js */
 
 /* ---------------- helpers ---------------- */
@@ -893,7 +892,7 @@ async function viewProfile(id) {
   const [fr, fol, fing] = await Promise.all([api('getFriends', { userId: id }), api('getFollowers', { userId: id }), api('getFollowing', { userId: id })]);
   const friends = fr.ok ? fr.data : [], followers = fol.ok ? fol.data : [], following = fing.ok ? fing.data : [];
   const [c1, c2] = AV_COLORS[u.id % AV_COLORS.length];
-  const joined = u.createdAt && !isNaN(new Date(u.createdAt)) ? new Date(u.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : '';
+  const joined = u.createdAt && !isNaN(parseDate(u.createdAt)) ? parseDate(u.createdAt).toLocaleDateString(LOC, { month: 'long', year: 'numeric' }) : '';
 
   const bar = h('div', { class: 'page-title profile-bar' },
     h('button', { class: 'icon-btn', 'aria-label': 'Back', onclick: () => history.length > 1 ? history.back() : (location.hash = '#/home') }, icon('back')),
