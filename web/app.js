@@ -158,7 +158,11 @@ function icon(name, filled) { return h('span', { class: 'ic' + (filled ? ' fille
    reads them as LOCAL time, so in Egypt (UTC+2) every new post looked "2h" old. */
 function parseDate(d) {
   if (d instanceof Date) return d;
-  if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(d) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(d)) d = d.replace(' ', 'T') + 'Z';
+  if (typeof d === 'string') {
+    const hasZone = /(Z|UTC|GMT|[+-]\d{2}:?\d{2})$/i.test(d.trim());
+    if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(d)) { if (!hasZone) d = d.replace(' ', 'T') + 'Z'; }
+    else if (!hasZone && /[A-Za-z]{3}/.test(d)) d = d + ' UTC';   // text like "Dec 11, 2026, 9:30:34 PM" (no zone): it is UTC too
+  }
   return new Date(d);
 }
 function fullDate(d) {
