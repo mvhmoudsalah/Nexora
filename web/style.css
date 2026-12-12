@@ -482,7 +482,6 @@ label.field > span { transition: color .2s; } label.field:focus-within > span { 
 @media (max-width: 520px) { .cmp-tool .lbl { display: none; } }
 
 /* ==========================================================
-ihuihii
    Nexora — Twitter/X dark + blue theme
    Load AFTER style.css:  <link rel="stylesheet" href="twitter-theme.css">
    Twitter palette = default. Other palettes still work from Settings.
@@ -796,3 +795,42 @@ html[dir=rtl] .vp-caret { margin-left: 0; margin-right: 2px; }
 html[dir=rtl] .auth-tabs .ind { left: auto; right: 4px; }
 html[dir=rtl] .auth-tabs[data-mode="register"] .ind { transform: translateX(-100%); }
 html[dir=rtl] .auth-art h1 .w { margin-inline-end: .28em; }
+/* ===== Nexora bug fixes: paste at the END of your CSS (or load after it) ===== */
+
+/* 1. Light theme: the later ":root { --bg... }" block was overriding the light colors.
+      "html[...]" is more specific, so light wins again. */
+html[data-theme="light"] {
+  --bg: #F4F5FB; --surface: #FFFFFF; --raised: #F0F1F9; --hover: #E6E8F4;
+  --line: #E2E4F0; --line2: #CBCFE3;
+  --text: #14162B; --text2: #5A6083; --text3: #9AA0BE;
+}
+/* keep the Twitter palette's own light colors */
+html[data-theme="light"][data-palette="twitter"],
+html[data-theme="light"]:not([data-palette]) {
+  --bg: #FFFFFF; --surface: #F7F9F9; --raised: #EFF3F4; --hover: #E7ECEE;
+  --line: #EFF3F4; --line2: #CFD9DE;
+  --text: #0F1419; --text2: #536471; --text3: #8B98A5;
+}
+
+/* 2. Post header: no more wrapping or overflowing the screen */
+.main { overflow-x: clip; }
+.post-head { min-width: 0; white-space: nowrap; }
+.post-head .name, .post-head .handle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.post-head .name { flex: 0 1 auto; }
+.post-head .handle { flex: 0 100 auto; }   /* the handle shrinks first */
+.post-head .time, .post-head .vis, .post-head .menu-wrap, .post-head .add-friend { flex: none; }
+@media (max-width: 520px) {
+  .post-head:has(.add-friend) .handle { display: none; }
+}
+
+/* 3. Quoted post: no "..." menu inside the box */
+.post.embedded .menu-wrap { display: none; }
+
+/* 4. Sticky header: posts no longer show through it */
+.page-title { background: var(--bg); }
+
+/* 5. Arabic text goes right-to-left, English stays left-to-right */
+.post-body, .bubble-c div, .bio, .msg, .sh-text, textarea, input[type=text] {
+  unicode-bidi: plaintext;
+  text-align: start;
+}

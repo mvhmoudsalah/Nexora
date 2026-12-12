@@ -658,7 +658,7 @@ function postCard(post, onRemove) {
     const paintAdd = () => {
       addBtn.className = 'btn sm add-friend' + (state_ === 'none' ? ' primary' : '');
       if (state_ === 'friend') { state.friendIds.add(Number(post.authorId)); addBtn.remove(); return; }
-      addBtn.replaceChildren(icon('plus'), { none: 'Add friend', sent: 'Requested' }[state_] || 'Add friend');
+      addBtn.replaceChildren(icon(state_ === 'none' ? 'plus' : 'check'), { none: 'Add friend', sent: 'Requested' }[state_] || 'Add friend');
       addBtn.disabled = state_ !== 'none';
     };
     addBtn.onclick = async e => {
@@ -923,7 +923,7 @@ async function viewProfile(id) {
     const friendBtn = h('button', { class: 'btn' }), followBtn = h('button', { class: 'btn' });
     const paint = () => {
       friendBtn.className = 'btn ' + (relation === 'none' || relation === 'incoming' ? 'primary' : '');
-      friendBtn.replaceChildren(icon(relation === 'friend' ? 'check' : 'plus'), { friend: 'Friends', none: 'Add friend', outgoing: 'Requested', incoming: 'Accept request' }[relation]);
+      friendBtn.replaceChildren(icon(['friend', 'outgoing'].includes(relation) ? 'check' : 'plus'), { friend: 'Friends', none: 'Add friend', outgoing: 'Requested', incoming: 'Accept request' }[relation]);
       followBtn.className = 'btn' + (isFollowing ? ' soft' : '');
       followBtn.replaceChildren(isFollowing ? 'Following' : 'Follow');
     };
