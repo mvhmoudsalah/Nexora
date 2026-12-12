@@ -482,6 +482,7 @@ label.field > span { transition: color .2s; } label.field:focus-within > span { 
 @media (max-width: 520px) { .cmp-tool .lbl { display: none; } }
 
 /* ==========================================================
+ihuihii
    Nexora — Twitter/X dark + blue theme
    Load AFTER style.css:  <link rel="stylesheet" href="twitter-theme.css">
    Twitter palette = default. Other palettes still work from Settings.
