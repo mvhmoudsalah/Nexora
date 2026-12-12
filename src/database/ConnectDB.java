@@ -55,4 +55,4 @@ public final class ConnectDB {
     public static Connection getConnection() throws SQLException {
         return DS.getConnection();
     }
-}
+}//new updated
