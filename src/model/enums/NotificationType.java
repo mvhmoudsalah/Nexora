@@ -4,8 +4,7 @@ import java.util.Locale;
 
 /** Matches the MySQL ENUM notifications.type. */
 public enum NotificationType {
-    LIKE, COMMENT, FRIEND_REQUEST, FRIEND_ACCEPT, FOLLOW, SHARE, MESSAGE;
-
+    LIKE, COMMENT, FRIEND_REQUEST, FRIEND_ACCEPT, FOLLOW, SHARE, MESSAGE, MENTION;
     /** Value stored in the database (lowercase, independent of the computer language). */
     public String toDb() {
         return name().toLowerCase(Locale.ROOT);

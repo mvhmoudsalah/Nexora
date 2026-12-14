@@ -43,6 +43,13 @@ import service.SocialNetworkService;
  * After login(), every method acts as the logged-in user, so the UI never sends "who am I".
  */
 public class ApiController {
+    public ApiResponse<User> setVerified(int userId, boolean verified) {
+    return call(() -> {
+        model.user.UserChecks.requireOwner(requireLogin());
+        User.setVerified(userId, verified);
+        return socialService.getUser(userId);
+    });
+}
 
     private static final Logger LOG = Logger.getLogger(ApiController.class.getName());
     public static final int PAGE_SIZE = 20;
@@ -153,7 +160,7 @@ public ApiResponse<Boolean> deleteMedia(int mediaId) {
                 throw new SecurityException("You can only edit your own profile.");
             }
             socialService.updateProfile(user);
-            return user;
+            return socialService.getUser(user.getId());
         });
     }
 

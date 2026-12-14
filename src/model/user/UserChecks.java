@@ -45,4 +45,9 @@ public final class UserChecks {
             throw new SecurityException("Moderator access is required.");
         }
     }
+    public static void requireOwner(int userId) throws SQLException {
+    if (!DbUtil.exists("SELECT 1 FROM users WHERE id = ? AND is_active = TRUE AND is_owner = TRUE", userId)) {
+        throw new SecurityException("Only the owner of Nexora can do this.");
+    }
+}
 }

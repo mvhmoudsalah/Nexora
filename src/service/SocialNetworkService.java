@@ -5,7 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
+import model.content.Mention;
 import database.DbUtil;
 
 import graph.GraphAlgorithms;
@@ -242,7 +242,9 @@ public class SocialNetworkService {
 
     /** visibility == null uses the author's default from user_settings. */
     public Post createPost(int userId, String content, PostVisibility visibility) throws SQLException {
-        return visibility == null ? Post.create(userId, content) : Post.create(userId, content, visibility);
+        Post post = visibility == null ? Post.create(userId, content) : Post.create(userId, content, visibility);
+Mention.notifyUsers(post, userId, content, null);
+return post;
     }
 
     public Post getPost(int postId, int viewerId) throws SQLException {
@@ -252,6 +254,7 @@ public class SocialNetworkService {
     public Post editPost(int postId, int editorId, String content) throws SQLException {
         Post post = Post.requireViewable(postId, editorId);
         post.edit(editorId, content);
+        Mention.notifyUsers(post, editorId, content, null);
         return post;
     }
 
@@ -294,6 +297,7 @@ public class SocialNetworkService {
     public Comment addComment(int postId, int userId, String content) throws SQLException {
         Comment comment = new Comment(postId, userId, content);
         comment.save();
+        Mention.notifyUsers(Post.findById(postId), userId, content, comment.getId());
         return comment;
     }
 
@@ -304,6 +308,7 @@ public class SocialNetworkService {
         }
         comment.edit(editorId, content);
         comment.save();
+        Mention.notifyUsers(Post.findById(comment.getPostId()), editorId, content, comment.getId());
         return comment;
     }
 

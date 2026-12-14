@@ -39,6 +39,8 @@ public class User {
     private Date lastLoginAt;
     private Date createdAt;
     private Date updatedAt;
+    private boolean isVerified;
+    private boolean isOwner;
 
     private User(int id, String username, String email, String passwordHash) {
         this.id = id;
@@ -299,6 +301,8 @@ public class User {
         user.avatarUrl = rs.getString("avatar_url");
         user.bio = rs.getString("bio");
         user.isActive = rs.getBoolean("is_active");
+        user.isVerified = rs.getBoolean("is_verified");
+        user.isOwner = rs.getBoolean("is_owner");
         user.lastLoginAt = Sql.toDate(rs.getTimestamp("last_login_at"));
         user.createdAt = Sql.toDate(rs.getTimestamp("created_at"));
         user.updatedAt = Sql.toDate(rs.getTimestamp("updated_at"));
@@ -363,4 +367,16 @@ public class User {
     public Date getLastLoginAt() { return lastLoginAt; }
     public Date getCreatedAt() { return createdAt; }
     public Date getUpdatedAt() { return updatedAt; }
+    public boolean isVerified() { return isVerified; }
+public boolean isOwner() { return isOwner; }
+
+public static void setVerified(int userId, boolean verified) throws SQLException {
+    try (Connection con = ConnectDB.getConnection();
+         PreparedStatement ps = con.prepareStatement(
+                 "UPDATE users SET is_verified = ? WHERE id = ? AND is_active = TRUE")) {
+        ps.setBoolean(1, verified);
+        ps.setInt(2, userId);
+        if (ps.executeUpdate() == 0) throw new IllegalArgumentException("User not found.");
+    }
+}
 }

@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Social Network",
+      "request": "launch",
+      "mainClass": "social_network.Main",
+      "env": {
+        "DB_HOST": "ballast.proxy.rlwy.net",
+        "DB_PORT": "28463",
+        "DB_NAME": "railway",
+        "DB_USER": "root",
+        "DB_PASSWORD": "BWvRVYXMbxMDQsKmtkCQYpJzikhBPiGc"
+      }
+    }
+  ]
+}
