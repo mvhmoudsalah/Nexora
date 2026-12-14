@@ -80,3 +80,61 @@
 
   document.addEventListener('focusout', e => { if (e.target === field) close(); });
 })();
+
+/* ---------------- connect to app.js (this file must load AFTER app.js) ---------------- */
+(function () {
+  if (typeof userName !== 'function') return;
+  const badge = window.nexoraBadge;
+
+  // blue badge next to names: posts, comments, friend lists, search, suggestions
+  const baseUserName = userName;
+  userName = function (u) {
+    const a = baseUserName(u);
+    if (u && u.isVerified) a.append(badge(u));
+    return a;
+  };
+
+  // profile page: badge + "Verify" button that only the owner sees
+  const baseViewProfile = viewProfile;
+  viewProfile = async function (id) {
+    const page = await baseViewProfile(id);
+    const r = await api('getProfile', { userId: id });
+    if (!r.ok) return page;
+    const u = r.data, title = page.querySelector('.who h2');
+    if (title && u.isVerified) title.append(badge(u));
+    const actions = page.querySelector('.actions');
+    if (actions && state.me.isOwner) {
+      actions.append(h('button', { class: 'btn', onclick: async () => {
+        const done = await act(api('setVerified', { userId: id, verified: !u.isVerified }), u.isVerified ? 'Badge removed' : 'User verified');
+        if (done) { userCache.delete(id); route(); }
+      } }, u.isVerified ? 'Remove badge' : 'Verify'));
+    }
+    return page;
+  };
+
+  // clickable @mentions in posts
+  async function openMention(name) {
+    const r = await api('searchUsers', { prefix: name });
+    const u = r.ok && r.data.find(x => x.username.toLowerCase() === name.toLowerCase());
+    if (u) location.hash = '#/profile/' + u.id; else toast('User not found.', 'err');
+  }
+  const MENTION = /((?<![\p{L}\p{N}\p{M}_.@\/])@[\p{L}\p{N}_.]{2,29}[\p{L}\p{N}_])/u;
+  const mentionLinks = text => text.split(MENTION).map((part, i) => i % 2
+    ? h('a', { class: 'nx-mention', href: '#', onclick: e => { e.preventDefault(); e.stopPropagation(); openMention(part.slice(1)); } }, part)
+    : part);
+  const baseLinkify = linkify;
+  linkify = text => baseLinkify(text).flatMap(p => typeof p === 'string' ? mentionLinks(p) : [p]);
+
+  // clickable @mentions in comments
+  new MutationObserver(() => {
+    document.querySelectorAll('.bubble-c > div:nth-child(2):not([data-nx])').forEach(el => {
+      el.dataset.nx = '1';
+      el.replaceChildren(...mentionLinks(el.textContent));
+    });
+  }).observe(document.body, { childList: true, subtree: true });
+
+  NOTIF_TEXT.mention = 'mentioned you';
+
+  // redraw in case the page was drawn before this file loaded
+  if (state.me && mainEl && mainEl.isConnected) route();
+})();
