@@ -208,6 +208,7 @@ public final class Main {
     // ------------------------------------------------------------------ startup
 
     public static void main(String[] args) throws Exception {
+        security.MessageCrypto.key();
         for (Method m : ApiController.class.getDeclaredMethods()) {
             if (Modifier.isPublic(m.getModifiers()) && !Modifier.isStatic(m.getModifiers())
                     && m.getReturnType() == ApiController.ApiResponse.class) {

@@ -15,6 +15,7 @@ import database.Sql;
 import model.enums.NotificationType;
 import model.system.Notification;
 import model.user.UserChecks;
+import security.MessageCrypto;
 
 /** Table: MESSAGES. Sending checks membership, blocks and the receiver's who_can_message setting. */
 public class Message {
@@ -40,7 +41,7 @@ public class Message {
     }
 
     /**
-     * Saves a message and notifies the other members in ONE transaction. A member who still has an
+     * Saves a message (encrypted) and notifies the other members in ONE transaction. A member who still has an
      * unread message notification from this sender is not notified again (no spam).
      */
     public static Message send(int conversationId, int senderId, String content) throws SQLException {
@@ -68,18 +69,18 @@ public class Message {
                 if (!isGroup) {
                     for (int other : members) {
                         if (other != senderId) {
-                            UserChecks.requireActive(c, other);              // ADD THIS
+                            UserChecks.requireActive(c, other);
                             Conversation.checkCanMessage(c, senderId, other);
                         }
                     }
-}
+                }
                 int newId;
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO messages (conversation_id, sender_id, content) VALUES (?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setInt(1, conversationId);
                     ps.setInt(2, senderId);
-                    ps.setString(3, text);
+                    ps.setString(3, MessageCrypto.encrypt(text, conversationId, senderId));
                     ps.executeUpdate();
                     newId = Sql.generatedId(ps);
                 }
@@ -121,7 +122,9 @@ public class Message {
             ps.setInt(6, Math.max(0, offset));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    list.add(new Message(rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getString(4),
+                    int sender = rs.getInt(3);
+                    String plain = MessageCrypto.decrypt(rs.getString(4), rs.getInt(2), sender);
+                    list.add(new Message(rs.getInt(1), rs.getInt(2), sender, plain,
                             Sql.toDate(rs.getTimestamp(5)), rs.getBoolean(6)));
                 }
             }
@@ -129,26 +132,26 @@ public class Message {
         return list;
     }
 
-   /** Marks this message as read for the specified member. */
-public void markAsRead(int readerId) throws SQLException {
+    /** Marks this message as read for the specified member. */
+    public void markAsRead(int readerId) throws SQLException {
 
-    if (!ConversationMember.isMember(conversationId, readerId)) {
-        throw new SecurityException("Only members can read this message.");
+        if (!ConversationMember.isMember(conversationId, readerId)) {
+            throw new SecurityException("Only members can read this message.");
+        }
+
+        if (readerId == senderId) {
+            return;
+        }
+
+        try (Connection c = ConnectDB.getConnection()) {
+
+            DbUtil.execute(c,
+                    "UPDATE conversation_members "
+                    + "SET last_read_message_id = GREATEST(last_read_message_id, ?) "
+                    + "WHERE conversation_id = ? AND user_id = ?",
+                    id, conversationId, readerId);
+        }
     }
-
-    if (readerId == senderId) {
-        return;
-    }
-
-    try (Connection c = ConnectDB.getConnection()) {
-
-        DbUtil.execute(c,
-                "UPDATE conversation_members "
-                + "SET last_read_message_id = GREATEST(last_read_message_id, ?) "
-                + "WHERE conversation_id = ? AND user_id = ?",
-                id, conversationId, readerId);
-    }
-}
 
     private static String checkContent(String content) {
         if (content == null || content.isBlank()) {
