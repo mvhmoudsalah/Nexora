@@ -327,8 +327,9 @@ function showAuth() {
     h('div', { class: 'copy' }, h('h1', null, ...(LANG === 'ar' ? 'شاهد كيف يرتبط الجميع.' : 'See how everyone is connected.').split(' ').map((w, i) => h('span', { class: 'w', style: '--i:' + i }, w + ' '))), h('p', null, 'Friends, groups and the shortest path between any two people, all in one place.')));
   art.addEventListener('pointermove', e => { const r = art.getBoundingClientRect(); art.style.setProperty('--mx', ((e.clientX - r.left) / r.width - .5).toFixed(3)); art.style.setProperty('--my', ((e.clientY - r.top) / r.height - .5).toFixed(3)); });
   const nativeMode = typeof isNativeApp === 'function' && isNativeApp();
-  let editingServer = nativeMode && !getServerOrigin() && !CONFIG.USE_MOCK;
-  const serverBox = nativeMode && h('div', { class: 'mobile-server-box' });
+  const hasBuiltInServer = !!(typeof normalizeServerOrigin === 'function' && normalizeServerOrigin(window.NEXORA_MOBILE_ORIGIN));
+  let editingServer = nativeMode && !hasBuiltInServer && !getServerOrigin() && !CONFIG.USE_MOCK;
+  const serverBox = (nativeMode && !hasBuiltInServer) && h('div', { class: 'mobile-server-box' });
   function renderServerBox() {
     if (!serverBox) return;
     const origin = getServerOrigin();

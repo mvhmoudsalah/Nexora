@@ -837,9 +837,11 @@ html[data-theme="light"]:not([data-palette]) {
 
 /* 6. Mobile / Capacitor safe areas and server config box */
 .mobile-server-box { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surface); }
+.lang-switch { top: calc(18px + var(--nx-safe-top, env(safe-area-inset-top, 0px))); }
 @media (max-width: 760px) {
-  .page-title { padding-top: env(safe-area-inset-top); height: calc(56px + env(safe-area-inset-top)); }
-  .auth-form { padding-top: calc(32px + env(safe-area-inset-top)); padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
-  .modal { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
-  #toasts { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .page-title { padding-top: var(--nx-safe-top, env(safe-area-inset-top, 0px)); height: calc(56px + var(--nx-safe-top, env(safe-area-inset-top, 0px))); }
+  .auth-form { padding-top: calc(32px + var(--nx-safe-top, env(safe-area-inset-top, 0px))); padding-bottom: calc(32px + var(--nx-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+  .tabbar { padding-bottom: calc(6px + var(--nx-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+  .modal { padding-bottom: calc(22px + var(--nx-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+  #toasts { bottom: calc(84px + var(--nx-safe-bottom, env(safe-area-inset-bottom, 0px))); }
 }
