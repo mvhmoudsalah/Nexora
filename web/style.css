@@ -834,3 +834,12 @@ html[data-theme="light"]:not([data-palette]) {
   unicode-bidi: plaintext;
   text-align: start;
 }
+
+/* 6. Mobile / Capacitor safe areas and server config box */
+.mobile-server-box { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surface); }
+@media (max-width: 760px) {
+  .page-title { padding-top: env(safe-area-inset-top); height: calc(56px + env(safe-area-inset-top)); }
+  .auth-form { padding-top: calc(32px + env(safe-area-inset-top)); padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+  .modal { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+  #toasts { bottom: calc(84px + env(safe-area-inset-bottom)); }
+}

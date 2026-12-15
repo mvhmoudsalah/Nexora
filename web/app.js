@@ -326,8 +326,40 @@ function showAuth() {
   const art = h('div', { class: 'auth-art' }, constellation(7, 800, 700, 34, true), h('div', { class: 'hero-logo', html: logoSvg(true) }), brand(),
     h('div', { class: 'copy' }, h('h1', null, ...(LANG === 'ar' ? 'شاهد كيف يرتبط الجميع.' : 'See how everyone is connected.').split(' ').map((w, i) => h('span', { class: 'w', style: '--i:' + i }, w + ' '))), h('p', null, 'Friends, groups and the shortest path between any two people, all in one place.')));
   art.addEventListener('pointermove', e => { const r = art.getBoundingClientRect(); art.style.setProperty('--mx', ((e.clientX - r.left) / r.width - .5).toFixed(3)); art.style.setProperty('--my', ((e.clientY - r.top) / r.height - .5).toFixed(3)); });
+  const nativeMode = typeof isNativeApp === 'function' && isNativeApp();
+  let editingServer = nativeMode && !getServerOrigin() && !CONFIG.USE_MOCK;
+  const serverBox = nativeMode && h('div', { class: 'mobile-server-box' });
+  function renderServerBox() {
+    if (!serverBox) return;
+    const origin = getServerOrigin();
+    if (editingServer) {
+      const urlInp = h('input', { type: 'url', placeholder: 'https://your-app.up.railway.app', value: origin || '' });
+      const msg = h('div', { class: 'tiny muted', style: 'margin-top:6px' }, 'Enter the Railway URL where your Nexora backend is hosted.');
+      serverBox.replaceChildren(
+        h('div', { class: 'small', style: 'font-weight:600;margin-bottom:8px' }, 'Backend server'),
+        h('div', { class: 'row', style: 'gap:8px' }, urlInp, h('button', { class: 'btn sm primary', type: 'button', onclick: () => {
+          const saved = setServerOrigin(urlInp.value);
+          if (!saved) { msg.textContent = 'Please enter a valid http(s) URL.'; msg.style.color = 'var(--red)'; return; }
+          CONFIG.USE_MOCK = false; editingServer = false; err.textContent = ''; renderServerBox(); toast('Server URL saved', 'ok');
+        } }, 'Save')),
+        msg,
+        h('div', { class: 'row between', style: 'margin-top:8px' },
+          h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { CONFIG.USE_MOCK = true; editingServer = false; showAuth(); } }, 'Use Demo Mode'),
+          origin ? h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { editingServer = false; renderServerBox(); } }, 'Cancel') : null)
+      );
+    } else {
+      serverBox.replaceChildren(
+        h('div', { class: 'row between wrap', style: 'gap:8px' },
+          h('span', { class: 'tiny muted ellipsis' }, CONFIG.USE_MOCK ? 'Offline Demo Mode' : 'Server: ' + origin.replace(/^https?:\/\//, '')),
+          h('div', { class: 'row', style: 'gap:6px' },
+            CONFIG.USE_MOCK && h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { CONFIG.USE_MOCK = false; showAuth(); } }, 'Live server'),
+            h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { editingServer = true; renderServerBox(); } }, 'Change')))
+      );
+    }
+  }
+  renderServerBox();
   app.replaceChildren(h('div', { class: 'auth-split' }, art,
-    h('div', { class: 'auth-form' }, h('button', { class: 'btn sm lang-switch', type: 'button', onclick: () => setLang(LANG === 'ar' ? 'en' : 'ar') }, LANG === 'ar' ? 'English' : 'العربية'), h('div', { class: 'auth' }, h('div', { class: 'brand brand-m', html: logoSvg() + '<span>Nexora</span>' }), tabs, body, demo))));
+    h('div', { class: 'auth-form' }, h('button', { class: 'btn sm lang-switch', type: 'button', onclick: () => setLang(LANG === 'ar' ? 'en' : 'ar') }, LANG === 'ar' ? 'English' : 'العربية'), h('div', { class: 'auth' }, h('div', { class: 'brand brand-m', html: logoSvg() + '<span>Nexora</span>' }), tabs, body, demo, serverBox))));
   syncAuth();
 }
 
@@ -1224,7 +1256,7 @@ async function viewModeration() {
   draw();
   return h('div', null, h('div', { class: 'page-title' }, 'Moderation'), seg, body);
 }
-const postLink = id => `${location.origin}/#/post/${id}`;
+const postLink = id => `${(typeof getAppOrigin === 'function' ? getAppOrigin() : location.origin)}/#/post/${id}`;
 
 /* ---------------- boot ---------------- */
 (async function boot() {
