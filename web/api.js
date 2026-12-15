@@ -39,11 +39,13 @@ function normalizeServerOrigin(raw) {
 
 function getServerOrigin() {
   if (!isNativeApp()) return location.origin;
+  const builtIn = normalizeServerOrigin(window.NEXORA_MOBILE_ORIGIN);
+  if (builtIn) return builtIn;
   try {
     const saved = normalizeServerOrigin(localStorage.getItem(SERVER_URL_KEY));
     if (saved) return saved;
   } catch (e) { /* storage blocked */ }
-  return normalizeServerOrigin(window.NEXORA_MOBILE_ORIGIN);
+  return '';
 }
 
 function setServerOrigin(raw) {
