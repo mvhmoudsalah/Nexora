@@ -10,22 +10,104 @@
  *              (id, username, authorId, likeCount...). Sets/Lists become JSON arrays.
  * Demo mode  : CONFIG.USE_MOCK = true runs everything in the browser (data resets on reload).
  */
+const SERVER_URL_KEY = 'nx_server_url';
+const SID_KEY = 'nx_sid';
+const MOCK_KEY = 'nx_mobile_mock';
+const USE_MOCK_DEFAULT = false;
+
+function isNativeApp() {
+  return !!(
+    (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform())
+    || location.protocol === 'capacitor:'
+    || location.protocol === 'ionic:'
+  );
+}
+
+function normalizeServerOrigin(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) {
+    const isLocal = /^(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(s);
+    s = (isLocal ? 'http://' : 'https://') + s;
+  }
+  try {
+    return new URL(s).origin;
+  } catch (e) {
+    return '';
+  }
+}
+
+function getServerOrigin() {
+  if (!isNativeApp()) return location.origin;
+  try {
+    const saved = normalizeServerOrigin(localStorage.getItem(SERVER_URL_KEY));
+    if (saved) return saved;
+  } catch (e) { /* storage blocked */ }
+  return normalizeServerOrigin(window.NEXORA_MOBILE_ORIGIN);
+}
+
+function setServerOrigin(raw) {
+  const origin = normalizeServerOrigin(raw);
+  try {
+    if (origin) localStorage.setItem(SERVER_URL_KEY, origin);
+    else localStorage.removeItem(SERVER_URL_KEY);
+    localStorage.removeItem(SID_KEY);
+  } catch (e) { /* storage blocked */ }
+  return origin;
+}
+
+function getAppOrigin() {
+  return getServerOrigin() || location.origin;
+}
+
 const CONFIG = {
-  USE_MOCK: false,
-  BASE_URL: location.origin + '/api',
+  get USE_MOCK() {
+    if (USE_MOCK_DEFAULT) return true;
+    if (!isNativeApp()) return false;
+    try { return localStorage.getItem(MOCK_KEY) === '1'; } catch (e) { return false; }
+  },
+  set USE_MOCK(v) {
+    try {
+      if (v) localStorage.setItem(MOCK_KEY, '1');
+      else localStorage.removeItem(MOCK_KEY);
+    } catch (e) { /* ignore */ }
+  },
+  get BASE_URL() {
+    const origin = getServerOrigin();
+    return origin ? origin + '/api' : '';
+  },
   CLOUDINARY: { cloudName: 'vqhrbqn9', uploadPreset: 'nexora_unsigned' },
 };
 
 async function api(method, args = {}) {
   if (CONFIG.USE_MOCK) return mock.call(method, args);
+  const baseUrl = CONFIG.BASE_URL;
+  if (!baseUrl) {
+    return { ok: false, data: null, error: 'Server URL is not set. Enter your Railway URL below.' };
+  }
+  const headers = { 'Content-Type': 'application/json' };
+  let sid = null;
+  try { sid = localStorage.getItem(SID_KEY); } catch (e) { /* ignore */ }
+  if (sid) headers['X-Session-Id'] = sid;
   try {
-    const res = await fetch(`${CONFIG.BASE_URL}/${method}`, {
+    const res = await fetch(`${baseUrl}/${method}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       credentials: 'include',
       body: JSON.stringify(args),
     });
-    return await res.json();
+    const newSid = res.headers.get('X-Session-Id');
+    if (newSid !== null) {
+      try {
+        if (newSid) localStorage.setItem(SID_KEY, newSid);
+        else localStorage.removeItem(SID_KEY);
+      } catch (e) { /* ignore */ }
+    }
+    const payload = await res.json();
+    if (payload && payload.ok && (method === 'logout' || method === 'deactivateAccount' || method === 'deleteAccount')) {
+      try { localStorage.removeItem(SID_KEY); } catch (e) { /* ignore */ }
+    }
+    return payload;
   } catch (e) {
     return { ok: false, data: null, error: 'Cannot reach the server.' };
   }
@@ -40,7 +122,7 @@ async function api(method, args = {}) {
 /* ------------------------------------------------------------------ */
 const UPLOAD_LIMITS = { image: 10 * 1024 * 1024, video: 100 * 1024 * 1024 };
 const mediaKind = f => (f.type || '').startsWith('image/') ? 'image' : (f.type || '').startsWith('video/') ? 'video' : null;
-const mediaSrc = u => (!CONFIG.USE_MOCK && u && u.startsWith('/')) ? new URL(CONFIG.BASE_URL).origin + u : u;
+const mediaSrc = u => (!CONFIG.USE_MOCK && u && u.startsWith('/') && CONFIG.BASE_URL) ? new URL(CONFIG.BASE_URL).origin + u : u;
 
 async function shrinkImage(file, max, square) {
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('bad image')); i.src = URL.createObjectURL(file); });

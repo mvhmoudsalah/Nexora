@@ -73,6 +73,7 @@ public final class Main {
     private static final Logger LOG = Logger.getLogger(Main.class.getName());
 
     private static final String SID = "sid";
+    private static final String SESSION_HEADER = "X-Session-Id";
     private static final long SESSION_TTL_MS = 7L * 24 * 3600 * 1000;   // idle sessions expire after 7 days
     private static final int MAX_BODY = 1024 * 1024;                     // 1 MB of JSON is plenty
     private static final Path WEB_ROOT =
@@ -251,7 +252,18 @@ public final class Main {
 
     private static void handleApi(HttpExchange ex) throws IOException {
         try {
-            if (!"POST".equals(ex.getRequestMethod())) {
+            String methodType = ex.getRequestMethod();
+            if ("OPTIONS".equals(methodType)) {
+                if (!sameOrigin(ex)) {
+                    sendJson(ex, 403, fail("Forbidden."));
+                    return;
+                }
+                applyCors(ex);
+                ex.sendResponseHeaders(204, -1);
+                ex.close();
+                return;
+            }
+            if (!"POST".equals(methodType)) {
                 sendJson(ex, 405, fail("Use POST."));
                 return;
             }
@@ -259,6 +271,7 @@ public final class Main {
                 sendJson(ex, 403, fail("Forbidden."));
                 return;
             }
+            applyCors(ex);
             String name = ex.getRequestURI().getPath().substring("/api/".length());
             if ("upload".equals(name)) {
                 sendJson(ex, 200, fail("File upload is not available yet."));
@@ -295,14 +308,15 @@ public final class Main {
                 return;
             }
 
-            String sid = cookie(ex, SID);
+            String sid = requestSessionId(ex);
             Session session = sid == null ? null : liveSession(sid);
             boolean isLogin = "login".equals(name);
+            boolean isResume = "resumeSession".equals(name);
             ApiController api = (session != null && !isLogin) ? session.api : newController();
 
             Object result = invoke(method, api, argv);
 
-            if (isLogin) {
+            if (isLogin || (isResume && session == null)) {
                 if (api.isLoggedIn()) {
                     if (sid != null) {
                         SESSIONS.remove(sid);               // new id on every login
@@ -310,10 +324,12 @@ public final class Main {
                     String newSid = HexFormat.of().formatHex(randomBytes(32));
                     SESSIONS.put(newSid, new Session(api));
                     setSessionCookie(ex, newSid, SESSION_TTL_MS / 1000);
+                    ex.getResponseHeaders().set(SESSION_HEADER, newSid);
                 }
             } else if (session != null && !api.isLoggedIn()) {
                 SESSIONS.remove(sid);                       // logout, deactivate or delete account
                 setSessionCookie(ex, "", 0);
+                ex.getResponseHeaders().set(SESSION_HEADER, "");
             }
             sendJson(ex, 200, result);
 
@@ -438,10 +454,74 @@ public final class Main {
         return null;
     }
 
+    private static String requestSessionId(HttpExchange ex) {
+        String header = ex.getRequestHeaders().getFirst(SESSION_HEADER);
+        if (header != null && !header.isBlank()) {
+            return header.trim();
+        }
+        return cookie(ex, SID);
+    }
+
     private static void setSessionCookie(HttpExchange ex, String value, long maxAgeSeconds) {
         boolean https = "https".equalsIgnoreCase(ex.getRequestHeaders().getFirst("X-Forwarded-Proto"));
-        ex.getResponseHeaders().add("Set-Cookie", SID + "=" + value + "; Path=/; HttpOnly; SameSite=Lax; Max-Age="
-                + maxAgeSeconds + (https ? "; Secure" : ""));
+        boolean crossOriginMobile = isCrossOriginMobile(ex);
+        String sameSite = (crossOriginMobile && https) ? "None" : "Lax";
+        ex.getResponseHeaders().add("Set-Cookie", SID + "=" + value + "; Path=/; HttpOnly; SameSite=" + sameSite
+                + "; Max-Age=" + maxAgeSeconds + (https ? "; Secure" : ""));
+    }
+
+    private static void applyCors(HttpExchange ex) {
+        String origin = ex.getRequestHeaders().getFirst("Origin");
+        if (origin == null || !sameOrigin(ex)) {
+            return;
+        }
+        Headers h = ex.getResponseHeaders();
+        h.set("Access-Control-Allow-Origin", origin);
+        h.set("Vary", "Origin");
+        h.set("Access-Control-Allow-Credentials", "true");
+        h.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+        h.set("Access-Control-Allow-Headers", "Content-Type, " + SESSION_HEADER);
+        h.set("Access-Control-Expose-Headers", SESSION_HEADER);
+    }
+
+    private static boolean isCrossOriginMobile(HttpExchange ex) {
+        String origin = ex.getRequestHeaders().getFirst("Origin");
+        if (origin == null) {
+            return false;
+        }
+        String host = ex.getRequestHeaders().getFirst("Host");
+        try {
+            if (host != null && host.equalsIgnoreCase(URI.create(origin).getAuthority())) {
+                return false;
+            }
+        } catch (Exception ignored) {
+            return false;
+        }
+        return isAllowedMobileOrigin(origin);
+    }
+
+    private static boolean isAllowedMobileOrigin(String origin) {
+        String normalized = origin.trim().toLowerCase(Locale.ROOT);
+        if (normalized.equals("capacitor://localhost")
+                || normalized.equals("ionic://localhost")
+                || normalized.equals("https://localhost")
+                || normalized.equals("http://localhost")) {
+            return true;
+        }
+        if (normalized.startsWith("http://localhost:")
+                || normalized.startsWith("https://localhost:")
+                || normalized.startsWith("http://127.0.0.1:")) {
+            return true;
+        }
+        String extra = System.getenv("CORS_ORIGINS");
+        if (extra != null && !extra.isBlank()) {
+            for (String item : extra.split(",")) {
+                if (normalized.equals(item.trim().toLowerCase(Locale.ROOT))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Blocks other websites from calling the API with the visitor's cookie. */
@@ -452,10 +532,13 @@ public final class Main {
         }
         String host = ex.getRequestHeaders().getFirst("Host");
         try {
-            return host != null && host.equalsIgnoreCase(URI.create(origin).getAuthority());
+            if (host != null && host.equalsIgnoreCase(URI.create(origin).getAuthority())) {
+                return true;
+            }
         } catch (Exception e) {
             return false;
         }
+        return isAllowedMobileOrigin(origin);
     }
 
     private static String clientIp(HttpExchange ex) {

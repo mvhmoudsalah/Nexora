@@ -1,0 +1,25 @@
+{
+  "name": "nexora-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Capacitor iOS and Android wrapper for Nexora",
+  "scripts": {
+    "sync:web": "node scripts/sync-web.mjs",
+    "sync": "npm run sync:web && npx cap sync",
+    "sync:android": "npm run sync:web && npx cap sync android",
+    "sync:ios": "npm run sync:web && npx cap sync ios",
+    "android": "npm run sync:android && npx cap open android",
+    "ios": "npm run sync:ios && npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  }
+}

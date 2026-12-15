@@ -1,0 +1,20 @@
+{
+  "appId": "com.nexora.app",
+  "appName": "Nexora",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": false,
+      "backgroundColor": "#06070D",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#06070D",
+      "overlaysWebView": false
+    }
+  }
+}
