@@ -1,0 +1,97 @@
+name: Build Mobile Apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "Hosted Railway backend URL (e.g. https://nexora-production.up.railway.app)"
+        required: false
+        default: ""
+  push:
+    branches: [ main, feat/mobile-capacitor ]
+    paths:
+      - "web/**"
+      - "mobile/**"
+      - ".github/workflows/mobile-build.yml"
+
+jobs:
+  android:
+    name: Android Debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync Capacitor Android project
+        env:
+          NEXORA_API_URL: ${{ inputs.api_url || vars.NEXORA_API_URL }}
+        run: npm run sync:android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexora-android-debug
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+
+  ios:
+    name: iOS Simulator Build
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync Capacitor iOS project
+        env:
+          NEXORA_API_URL: ${{ inputs.api_url || vars.NEXORA_API_URL }}
+        run: npm run sync:ios
+
+      - name: Build iOS App (unsigned simulator build)
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Upload iOS Simulator App
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexora-ios-simulator
+          path: mobile/ios/build/Build/Products/Debug-iphonesimulator/App.app
